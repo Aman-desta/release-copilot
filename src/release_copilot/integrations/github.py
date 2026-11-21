@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Mapping
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
+from release_copilot.integrations.audit import audited
 from release_copilot.integrations.errors import InvalidRequestError
 from release_copilot.integrations.http import ServiceClient
 from release_copilot.integrations.models import (
@@ -191,6 +192,7 @@ class GitHubClient:
     async def list_releases(self) -> list[Release]:
         return [self._release(r) async for r in self._paginate("/releases")]
 
+    @audited("github.create_release", result=lambda r: {"release_id": r.id, "tag": r.tag_name, "draft": r.draft})
     async def create_release(self, tag: str, *, name: str, body: str, target: str, draft: bool = True) -> Release:
         """Create a (draft) release, idempotently by tag: if the tag already has one, return it unchanged.
 
@@ -209,6 +211,7 @@ class GitHubClient:
             return existing
         return self._release(raw)
 
+    @audited("github.update_release", result=lambda r: {"release_id": r.id, "tag": r.tag_name, "draft": r.draft})
     async def update_release(self, release_id: int, *, name: str | None = None, body: str | None = None) -> Release:
         """Change a release's name or notes. Idempotent (the same PATCH twice leaves the same release), so it is retried."""
         payload = {k: v for k, v in {"name": name, "body": body}.items() if v is not None}

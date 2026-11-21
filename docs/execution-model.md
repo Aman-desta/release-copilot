@@ -515,6 +515,45 @@ flowchart LR
 
 ---
 
+## 11c. Durable runs and the audit trail (P1)
+
+**Code:** `persistence/durable.py` (`plan_run`, `run_release`), `persistence/runs.py`, `persistence/history.py`,
+`integrations/audit.py`, `persistence/audit.py`, `persistence/postgres.py`. **Why:** design doc D45–D48.
+
+```mermaid
+flowchart TD
+    C["run_release(release)"] --> L{"release lock<br/>(advisory, per connection)"}
+    L -- "held elsewhere" --> X["RunInProgress"]
+    L --> R["latest run (runs table)<br/>+ its thread's checkpoint"]
+    R --> P{"plan_run (pure)"}
+    P -- "never run / rerun" --> S["start: new run_id,<br/>thread per attempt"]
+    P -- "unfinished" --> U["resume: same run_id + thread<br/>ainvoke(None)"]
+    P -- "finished" --> D["done: run nothing"]
+    P -- "interrupt()" --> W["wait for the human (A7)"]
+    P -- "too many resumes" --> F["refuse"]
+```
+
+**One write, inside a node.** The run config carries the audit log; `run_context` opens the audit scope with the
+node as the actor:
+
+```text
+publish node ── ensure_draft_release ── @audited github.create_release
+                                          1. append started (fails → no request)
+                                          2. POST /releases          (ServiceClient counts the write)
+                                          3. append succeeded(writes=1, result={release_id, tag, draft})
+a write without @audited during a run ── ServiceClient raises UnauditedWrite
+```
+
+**A crash, then a resume.** Checkpoints are saved per superstep. The process dies inside `publish`, after the
+POST: everything before `document` is checkpointed, and so is the document subgraph up to `store`. The resume
+runs `publish` again; `ensure_draft_release` finds the draft with the same notes and sends nothing. Model calls:
+none repeated. Audit: one `started`/`succeeded` pair with `writes=1`.
+
+**Time travel.** `review --history` lists the checkpoints (`step`, `wrote`, `next`); `review --replay <id>` re-runs
+from one as the same run, forking the thread.
+
+---
+
 ## 12. Cheat sheet: one run in nine lines
 
 1. The caller passes a `ReleaseIdentity` and a `run_id`; the config carries the run's identity, budget and callbacks.

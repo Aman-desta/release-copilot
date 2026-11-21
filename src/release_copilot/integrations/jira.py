@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 from release_copilot.integrations.adf import adf_to_markdown, markdown_to_adf
+from release_copilot.integrations.audit import audited
 from release_copilot.integrations.errors import IntegrationError, InvalidRequestError
 from release_copilot.integrations.http import ServiceClient
 from release_copilot.integrations.models import Issue, JiraComment
@@ -87,6 +88,7 @@ class JiraClient:
             total = page.get("total", total) if isinstance(page.get("total"), int) else total
         return comments
 
+    @audited("jira.add_comment", result=lambda c: {"comment_id": c.id})
     async def add_comment(self, key: str, markdown: str) -> JiraComment:
         """Post a comment (Markdown is converted to ADF with ``markdown_to_adf``)."""
         raw = await self._http.post_json(
@@ -96,6 +98,7 @@ class JiraClient:
         )
         return self._comment(raw)
 
+    @audited("jira.transition", result=lambda _: {})
     async def transition(self, key: str, to_status: str) -> None:
         """Move the issue to ``to_status`` (matched case-insensitively against the available transitions)."""
         path = ISSUE_PATH + "/transitions"

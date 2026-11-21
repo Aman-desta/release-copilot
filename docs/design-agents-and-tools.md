@@ -600,6 +600,59 @@ The model's own tier opinion (`model_tier`) is recorded for reviewers and evals,
 **Why it matters.** "The LLM cannot lower the tier" is enforced by data flow, not by the prompt: the only path from
 the model's answer to the assessment is a function that doesn't touch the tier.
 
+### D45. Durable runs: the checkpoint decides, and a resumed run is the same run (P1)
+
+**What.** `run_release` is the one way to start a release. Under a per-release lock it reads the latest run and
+that run's checkpoint thread, and `plan_run` (pure) decides: `start`, `resume`, `done`, `wait` or `refuse`.
+Threads are keyed by release (`release:payments-api@2.4.0`); a deliberate re-run is attempt 2 on its own
+thread (`…#2`), because the supervisor's list channels append and would mix two runs' reports. A resumed run
+keeps its `run_id` and thread, so its idempotency keys (D22) and its audit rows line up with the first try.
+The `runs` table is a projection for people: a row left at `running` by a dead process is never trusted, the
+thread is. More than `MAX_RESUMES` resumes is refused (a poison run needs a person); a run waiting on a human
+(`interrupt()`, A7) is never "resumed" by a retry.
+
+**Why it matters.** The checkpointer makes *finished* nodes durable; it can't make an unfinished node's side
+effects safe. That is the job of ensure-state writes (D22, D40, D41). The acceptance test kills the run right
+after the GitHub draft is created and before the checkpoint: the resume re-runs `publish`, which finds the draft
+and sends nothing, and no model is called again. (LangGraph also treats an invocation whose `metadata.run_id`
+matches the checkpoint's as a re-entry, so even re-sending the input resumes; `ainvoke(None)` is the explicit form.)
+
+### D46. One run of a release at a time: a session advisory lock
+
+**What.** `PostgresRunStore.lock(release)` takes `pg_try_advisory_lock` on a pooled connection held for the whole
+run, and fails fast (`RunInProgress`) if another process has it.
+
+**Why it matters.** A lease in a table needs a heartbeat and an expiry, and a crash leaves it held until then. A
+session lock dies with its connection: a killed process releases the release at once, and nothing has to guess
+whether a `running` row is alive.
+
+### D47. Audit: write-ahead, hashed arguments, enforced at the HTTP layer, append-only in the database
+
+**What.** Every client write method is `@audited`. During a run it appends a `started` row *before* the call
+(if that fails, the call isn't made) and a `succeeded` or `failed` row after, with actor (`release-copilot:<node>`),
+tool, a sha256 of the canonical arguments (not the arguments: they can hold a whole document or personal data),
+the evidence ids the write relies on, the approval reference (A7), a result summary of ids only, and `writes`, the
+HTTP writes actually accepted (`0` = the system was already in that state). `ServiceClient` refuses a mutating
+request during a run outside an audited call (`UnauditedWrite`), and a structural test lists every client method
+that sends a write and checks it is audited. In Postgres, triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on
+`audit_events` for every role, the owner included.
+
+**Why it matters.** "Every write has an audit row" is held by three mechanisms instead of discipline: the decorator,
+the HTTP guard, and the test. A `started` row with no outcome is the honest record of a crash mid-request
+("may have happened: re-read the system"), for the people investigating it. Recovery never reads the trail: a
+`started` row can't tell "never sent" from "landed, answer lost", so the checkpoint decides which nodes re-run and
+the re-run node's "ensure state" write asks the system itself. The trail then shows the repeat changed nothing
+(`writes=0`).
+
+### D48. Time travel is a replay of the same run, under the same rules
+
+**What.** `history.checkpoints` lists a thread's checkpoints (step, source, the nodes that wrote it, what runs
+next); `history.replay` re-runs from one with `checkpoint_id` in the config, which forks the thread. It holds the
+release lock, keeps the `run_id`, and every write is audited.
+
+**Why it matters.** A replay re-executes real nodes, side effects included. It is safe for the same reason a resume
+is (ensure-state writes, stable keys), and it is visible in the audit trail like any other run.
+
 ---
 
 ## 5. Known limitations and follow-ups
@@ -621,16 +674,20 @@ the model's answer to the assessment is a function that doesn't touch the tier.
 | Every run is traced (no sampling), and a batch still queued when the process is killed is lost | Low volume; the CLI flushes on exit (`Tracing.shutdown`) | S1/O4: a sampler for online runs, and a flush on the service's shutdown |
 | Tools are LangChain objects only | Enough for the LangGraph agents | M stories: the same tool functions served over MCP |
 | Evidence is fetched twice (collector and workers) | A reproducible record is worth the reads (ADR 0002) | O3: a per-run HTTP cache, if rate limits bite |
-| A thread per run (`release:{service}@{version}:{run_id}`) | A second run on a finished thread would append to its reports | P1: threads per release, with a rule for reruns |
+| ~~A thread per run~~ | | **Done in P1**: a thread per release attempt, `plan_run` decides start, resume or done (D45) |
 | A run stopped by the global budget loses that worker's partial work | The gap says so, and coverage becomes `partial` | Pass the budget into the worker loop so it can answer with what it has |
 | Workers use the primary model without a fallback (`get_chat_model`) | Workers bind their own tools, and fallbacks need binding per model | `get_resilient_model(role, prepare=bind_tools)` per worker |
 | The validator checks totals, the gate, versions and CVE ids; other numbers (coverage %, error rates) aren't checked | They aren't release blockers, and loose patterns reject good documents | Add a claim pattern per fact when a fact is added; the judge scores the rest (O-stories) |
 | A sentence that cites real but unrelated evidence passes the validator | Ids are checked for existence, not relevance | O2: LLM-as-a-judge faithfulness per sentence against the cited items |
 | Ticket titles reach the writer (descriptions and comments don't) | Titles are short and inside `<evidence>` | G1: the sanitizer over the brief |
-| `PostgresDocumentStore` opens a connection per call | Few calls per run | P1: a shared async pool |
+| ~~`PostgresDocumentStore` opens a connection per call~~ | | **Done in P1**: the shared pool (`persistence/postgres.py`); a connection per call remains for scripts |
 | The model's tier opinion is only recorded; a model that thinks the risk is higher can't raise it | The story keeps the tier fully deterministic | O-stories: track model_tier disagreement in evals; a "model escalates" rule that adds a condition, if wanted |
 | The release document doesn't show the risk assessment yet | A4 ran before A5 existed | A6 (the change request carries the tier and rationale); add a risk section to the document then |
 | Severity of a medium alert, coverage trends and error rates don't affect the score | Not in the story's rule list | Add signals and rules; the property tests cover new rules as long as they only add risk |
+| A run's token usage from an invocation that crashed is lost from `runs.total_tokens` | The tracker lives in the process; traces still have it | Read the totals from the trace (O1) or persist usage per node |
+| A `started` audit row with no outcome is not reconciled automatically | It only happens when a process dies mid-request; the resume re-checks the system anyway | An admin report of open calls; A6/A8 re-read state before acting |
+| The audit trail has no hash chain | Triggers stop changes through SQL; DDL is visible in migrations and Postgres logs | A per-row hash of the previous row, if tamper evidence is required |
+| `run_release` is called from the CLI only | The API (S1) and the event trigger (S2) don't exist yet | S1/S2 call `run_release`; A7's webhook resumes with `Command(resume=...)` |
 
 ## 6. Glossary
 

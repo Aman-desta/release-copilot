@@ -112,3 +112,46 @@ def test_prod_requires_https_integrations(prod):
     with pytest.raises(ValidationError, match="jira.base_url, notify.teams_webhook_url") as info:
         load()
     assert "teams-hook-secret" not in str(info.value)
+
+
+# --- make migrate loads only the database settings (no LLM key, no integration credentials) -----------------
+
+
+@pytest.fixture
+def db_only_env(env):
+    """BASE_ENV minus everything but the database: what a machine that only runs migrations has."""
+    import os
+
+    for key in [k for k in os.environ if k.startswith("RELEASE_COPILOT_")]:
+        if key not in ("RELEASE_COPILOT_DATABASE_URL", "RELEASE_COPILOT_DB_SCHEMA", "RELEASE_COPILOT_ENV"):
+            env.delenv(key)
+    return env
+
+
+def test_database_settings_need_no_llm_key_or_integrations(db_only_env):
+    from release_copilot.config import load_database_settings
+
+    db = load_database_settings(_env_file=None)
+    assert db.db_schema == "copilot"
+    assert db.database_conninfo() == "postgresql://copilot_app:app-pw@localhost:5432/release_copilot"
+    with pytest.raises(SettingsError, match="openai_api_key|jira"):
+        load_settings(_env_file=None)  # the full settings still demand them
+
+
+def test_database_settings_keep_the_production_database_rules(db_only_env):
+    from release_copilot.config import load_database_settings
+
+    db_only_env.setenv("RELEASE_COPILOT_ENV", "prod")
+    db_only_env.setenv("RELEASE_COPILOT_DATABASE_URL", "postgresql+psycopg://postgres:pw@db:5432/release_copilot")
+    with pytest.raises(SettingsError, match="superuser"):
+        load_database_settings(_env_file=None)
+
+
+def test_migrate_entry_points_do_not_load_the_full_settings():
+    """Alembic's env and the checkpoint setup must not call get_settings(): that would demand an LLM key again."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for path in (root / "migrations/env.py", root / "src/release_copilot/persistence/setup.py"):
+        text = path.read_text()
+        assert "get_settings" not in text and "load_database_settings" in text, path

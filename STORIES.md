@@ -16,8 +16,8 @@ Each story's status goes at the end of its `###` heading line: *(none)* = open �
 
 | Status | Stories |
 |---|---|
-| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5 |
-| Next up | P1 |
+| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1 |
+| Next up | A6 |
 
 **Suggested order:** F2, F3, T1, T2, T3, T4, T5 → A1, A2, A3 (first end-to-end run) → O1 (trace everything from here on) →
 A4, A5, P1, A6, A7, A8 → P2, P3 → G1, G2 → O2, O3, O4 → M1, M2 → S1, S2, S3 → X1, X2.
@@ -229,7 +229,7 @@ continues from the checkpoint; a duplicate callback is a no-op; rejection ends t
 
 ## Epic P: Persistence and memory
 
-### P1 [P0, M] Durable execution and audit trail on Postgres
+### P1 [P0, M] Durable execution and audit trail on Postgres ✅ Done
 - `AsyncPostgresSaver` checkpointer (connection pool, `.setup()` in migrations); threads keyed by `release:{service}@{version}`.
 - App tables (Alembic): `runs` (status, scenario, timings, token and cost totals, outcome), `audit_events`
   (append-only: every write-tool call with actor, tool, arguments hash, result, evidence IDs, approval reference).

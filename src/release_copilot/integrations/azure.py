@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from release_copilot.integrations.audit import audited
 from release_copilot.integrations.errors import (
     ConflictError,
     IntegrationError,
@@ -161,6 +162,7 @@ class AzureAppServiceClient:
 
     # ----------------------------------------------------------------------------------- write API
 
+    @audited("azure.swap", result=lambda r: {"status": r.status, "before": r.target_release_before, "after": r.target_release_after, "operation_id": r.operation_id})
     async def swap(self, *, release: str, source: str = "staging", target: str = "production", timeout: float = 600.0) -> SwapResult:
         """Make ``target`` run ``release`` by swapping it in from ``source``. Idempotent; rollback is the same call.
 

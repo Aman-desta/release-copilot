@@ -86,6 +86,7 @@ from release_copilot.documents.template import DocumentDraft
 from release_copilot.evidence.collect import collect_release_evidence
 from release_copilot.evidence.index import EvidenceIndex
 from release_copilot.evidence.model import EvidenceGap, ReleaseEvidence, ReleaseIdentity
+from release_copilot.integrations.audit import AuditSink
 from release_copilot.llm.factory import get_chat_model
 from release_copilot.llm.usage import UsageTracker
 from release_copilot.observability.tracing import run_span, trace_id_of
@@ -313,7 +314,14 @@ async def run_supervisor(
     scenario: str | None = None,
     budget: RunBudget = DEFAULT_BUDGET,
     callbacks: list[Any] | None = None,
+    resume: bool = False,
+    audit: AuditSink | None = None,
+    checkpoint_id: str | None = None,
 ) -> SupervisorRun:
+    """One invocation of the supervisor. ``resume=True`` continues the thread from its last checkpoint (P1: the
+    input is ``None``, so LangGraph runs only what didn't finish); it needs a checkpointer and the run's own
+    ``run_id`` and ``thread_id``. ``usage`` counts this invocation only. ``audit`` receives every write (P1).
+    ``checkpoint_id`` (with ``resume``) replays from that checkpoint instead of the latest: time travel, a fork."""
     tracker = UsageTracker()
     thread_id = thread_id or release_thread_id(identity, run_id)
     config = run_config(
@@ -321,9 +329,14 @@ async def run_supervisor(
         thread_id,
         scenario=scenario,
         callbacks=[tracker, BudgetGuard(budget, tracker), *(callbacks or [])],
+        audit=audit,
     )
+    if checkpoint_id is not None:
+        if not resume:
+            raise ValueError("a checkpoint_id is a replay: it needs resume=True")
+        config = cast(RunnableConfig, {**config, "configurable": {**config.get("configurable", {}), "checkpoint_id": checkpoint_id}})
     with run_span(run_id=run_id, thread_id=thread_id, release=identity.correlation_id, scenario=scenario) as span:
-        out = await supervisor.ainvoke(SupervisorInput(identity=identity), config)
+        out = await supervisor.ainvoke(None if resume else SupervisorInput(identity=identity), config)
         assessment: ReleaseAssessment = out["assessment"]
         usage = tracker.summary()
         # The run's totals and outcome on the root, so runs can be compared and filtered without opening them.

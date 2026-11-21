@@ -8,10 +8,19 @@ Always load through ``get_settings()``: it fails fast at startup with an error t
 
 import re
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, TypeVar
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DB_URL_PREFIX = "postgresql+psycopg://"
@@ -158,7 +167,13 @@ class TracingSettings(_Section):
         return self
 
 
-class Settings(BaseSettings):
+class DatabaseSettings(BaseSettings):
+    """Only what reaching the database needs: what ``make migrate`` loads (Alembic, the checkpoint tables).
+
+    Migrating needs no LLM key, no Jira token, no webhook: loading the full ``Settings`` would demand all of them.
+    ``Settings`` extends this class, so the database rules are written once and the app gets them too.
+    """
+
     model_config = SettingsConfigDict(
         env_prefix="RELEASE_COPILOT_",
         env_nested_delimiter="__",
@@ -172,14 +187,6 @@ class Settings(BaseSettings):
     env: Literal["local", "test", "prod"] = "local"
     database_url: SecretStr
     db_schema: str = "copilot"
-    jira: JiraSettings
-    github: GitHubSettings
-    azure: AzureSettings
-    sonar: SonarSettings
-    servicenow: ServiceNowSettings
-    notify: NotifySettings = Field(default_factory=NotifySettings)
-    llm: LLMSettings = Field(default_factory=LLMSettings)
-    tracing: TracingSettings = Field(default_factory=TracingSettings)
 
     @field_validator("database_url")
     @classmethod
@@ -197,20 +204,44 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _production_rules(self) -> "Settings":
-        if self.env != "prod":
-            return self
-        if self.tracing.content == "raw":
-            raise ValueError("production traces can't export raw content: set tracing.content to redacted or hidden")
+    def _production_rules(self) -> "DatabaseSettings":
+        if self.env == "prod":
+            self._check_production()
+        return self
+
+    def _check_production(self) -> None:
+        """Production-only rules. ``Settings`` extends this, so both classes run one check in one order."""
         url = urlsplit(self.database_url.get_secret_value())
         if url.username is not None and unquote(url.username) == "postgres":
             raise ValueError("production database connections must not use the postgres superuser")
         if parse_qs(url.query).get("sslmode", [""])[0] not in PROD_SSLMODES:
             raise ValueError(f"production database_url needs sslmode in {sorted(PROD_SSLMODES)}")
+
+    def database_conninfo(self) -> str:
+        """Plain libpq URL (``postgresql://``) for psycopg and the LangGraph checkpointer/store."""
+        return self.database_url.get_secret_value().replace(DB_URL_PREFIX, "postgresql://", 1)
+
+
+class Settings(DatabaseSettings):
+    """Everything the app needs: the database (inherited) plus the integrations, models and tracing."""
+
+    jira: JiraSettings
+    github: GitHubSettings
+    azure: AzureSettings
+    sonar: SonarSettings
+    servicenow: ServiceNowSettings
+    notify: NotifySettings = Field(default_factory=NotifySettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    tracing: TracingSettings = Field(default_factory=TracingSettings)
+
+    def _check_production(self) -> None:
+        # Tracing first, then the database rules (DatabaseSettings), then the integrations.
+        if self.tracing.content == "raw":
+            raise ValueError("production traces can't export raw content: set tracing.content to redacted or hidden")
+        super()._check_production()
         insecure = [name for name, value in self._integration_urls() if not value.startswith("https://")]
         if insecure:
             raise ValueError(f"production integration URLs must use https: {', '.join(insecure)}")
-        return self
 
     def _integration_urls(self) -> list[tuple[str, str]]:
         urls: list[tuple[str, str]] = []
@@ -224,22 +255,30 @@ class Settings(BaseSettings):
                     urls.append((f"{section_name}.{field_name}", value.get_secret_value()))
         return urls
 
-    def database_conninfo(self) -> str:
-        """Plain libpq URL (``postgresql://``) for psycopg and the LangGraph checkpointer/store."""
-        return self.database_url.get_secret_value().replace(DB_URL_PREFIX, "postgresql://", 1)
-
 
 class SettingsError(RuntimeError):
     """Invalid configuration. The message lists field locations and reasons only, never input values."""
 
 
-def load_settings(**overrides: object) -> Settings:
+S = TypeVar("S", bound=DatabaseSettings)
+
+
+def _load(cls: type[S], overrides: dict[str, object]) -> S:
     try:
-        return Settings(**overrides)  # type: ignore[arg-type]
+        return cls(**overrides)  # type: ignore[arg-type]
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'settings'}: {e['msg']}" for e in exc.errors())
         # "from None" drops the original exception, whose .errors() still holds the raw (secret) inputs.
         raise SettingsError(f"Invalid configuration ({exc.error_count()} errors): {problems}") from None
+
+
+def load_settings(**overrides: object) -> Settings:
+    return _load(Settings, overrides)
+
+
+def load_database_settings(**overrides: object) -> DatabaseSettings:
+    """The database settings alone, for ``make migrate``: no integration or model configuration needed."""
+    return _load(DatabaseSettings, overrides)
 
 
 @lru_cache

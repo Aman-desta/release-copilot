@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from release_copilot.integrations.audit import audited
 from release_copilot.integrations.errors import IntegrationError
 from release_copilot.integrations.http import ServiceClient
 
@@ -77,6 +78,7 @@ class TeamsNotifier:
         self._path = webhook_path  # the secret part; logged as {webhook}
         self.channel = channel
 
+    @audited("teams.send")
     async def send(self, notification: Notification) -> None:
         await self._http.request("POST", self._path, json=teams_payload(notification), idempotent=True, log_path=WEBHOOK_LOG_PATH)
 
@@ -115,6 +117,7 @@ class SlackNotifier:
         self._path = webhook_path  # the secret part; logged as {webhook}
         self.channel = channel
 
+    @audited("slack.send")
     async def send(self, notification: Notification) -> None:
         await self._http.request("POST", self._path, json=slack_payload(notification), idempotent=True, log_path=WEBHOOK_LOG_PATH)
 

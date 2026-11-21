@@ -28,6 +28,8 @@ dependencies = [
     "openinference-instrumentation-langchain>=0.1.82",
     "openinference-semantic-conventions>=0.1.43",
     "pyyaml>=6.0",
+    "langgraph-checkpoint-postgres>=3.0",
+    "psycopg-pool>=3.2",
 ]
 
 [tool.setuptools.packages.find]

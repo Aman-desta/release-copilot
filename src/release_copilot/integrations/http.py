@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 import httpx
 
+from release_copilot.integrations.audit import check_write, count_write
 from release_copilot.integrations.breaker import CircuitBreaker
 from release_copilot.integrations.context import (
     CORRELATION_HEADER,
@@ -107,6 +108,7 @@ class ServiceClient:
         url = path.format(**{k: quote(str(v), safe="") for k, v in (path_params or {}).items()}) if path_params else path
         path = log_path or path
         expected = set(ok)
+        check_write(method, path)  # P1: during a run, a write outside an @audited call is a bug
         started = self._clock()
         attempt = 0
         # One span for the logical call (O1): retries are events on it, so a trace shows "1 request, 3 attempts".
@@ -120,6 +122,7 @@ class ServiceClient:
                     span.set_attribute("http.response.status_code", response.status_code)
                 if error is None and response is not None and response.status_code in expected:
                     self.breaker.record_success()
+                    count_write(method)
                     return response
                 if error is None:
                     assert response is not None

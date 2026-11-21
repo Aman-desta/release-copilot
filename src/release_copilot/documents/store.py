@@ -16,12 +16,15 @@ by a transaction-level advisory lock; the unique constraints are the backstop.
 import asyncio
 import hashlib
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Literal, LiteralString, Protocol
 
 import psycopg
 from psycopg import sql
 from psycopg.rows import DictRow, dict_row
+from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, ConfigDict
 
 from release_copilot.documents.validate import ValidationIssue
@@ -100,11 +103,22 @@ _COLUMNS = "release, version, run_id, status, markdown, content_key, evidence_fi
 
 
 class PostgresDocumentStore:
-    """``release_documents`` in the app schema (migration 0002). One short connection per call until P1 adds a pool."""
+    """``release_documents`` in the app schema (migration 0002). On the app's pool when given one (P1); otherwise
+    one short connection per call (scripts, the database tests)."""
 
-    def __init__(self, conninfo: str, schema: str) -> None:
+    def __init__(self, conninfo: str, schema: str, *, pool: AsyncConnectionPool | None = None) -> None:
         self._conninfo = conninfo
+        self._pool = pool
         self._table = sql.Identifier(schema, "release_documents")
+
+    @asynccontextmanager
+    async def _connect(self) -> AsyncIterator[psycopg.AsyncConnection]:
+        if self._pool is not None:
+            async with self._pool.connection() as conn:
+                yield conn
+        else:
+            async with await psycopg.AsyncConnection.connect(self._conninfo) as conn:
+                yield conn
 
     def _query(self, text: LiteralString) -> sql.Composed:
         return sql.SQL(text).format(table=self._table, columns=sql.SQL(_COLUMNS))
@@ -116,7 +130,7 @@ class PostgresDocumentStore:
             return await cur.fetchall()
 
     async def save(self, doc: NewDocument) -> DocumentRecord:
-        async with await psycopg.AsyncConnection.connect(self._conninfo) as conn, conn.transaction():
+        async with self._connect() as conn, conn.transaction():
             # Serialise saves for this release: "max(version) + 1" is only safe if nobody else is computing it.
             await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"release_documents:{doc.release}",))
             rows = await self._rows(
@@ -137,12 +151,12 @@ class PostgresDocumentStore:
             return _record(rows[0])
 
     async def versions(self, release: str) -> list[DocumentRecord]:
-        async with await psycopg.AsyncConnection.connect(self._conninfo) as conn:
+        async with self._connect() as conn:
             rows = await self._rows(conn, "SELECT {columns} FROM {table} WHERE release = %s ORDER BY version", (release,))
             return [_record(row) for row in rows]
 
     async def latest(self, release: str, *, status: DocumentStatus | None = None) -> DocumentRecord | None:
-        async with await psycopg.AsyncConnection.connect(self._conninfo) as conn:
+        async with self._connect() as conn:
             rows = await self._rows(
                 conn,
                 "SELECT {columns} FROM {table} WHERE release = %s AND (%s::text IS NULL OR status = %s) ORDER BY version DESC LIMIT 1",

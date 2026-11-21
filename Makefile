@@ -23,8 +23,9 @@ ps:
 logs:
 	docker compose logs -f --tail=100
 
-migrate:       ## apply migrations as the app role
+migrate:       ## apply migrations as the app role, then LangGraph's checkpoint tables (P1)
 	uv run alembic upgrade head
+	uv run python -m release_copilot.persistence.setup
 
 revision:      ## make revision m="add runs table"
 	uv run alembic revision -m "$(m)"

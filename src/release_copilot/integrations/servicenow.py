@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator, Iterable, Sequence
 import re
 from typing import Any
 
+from release_copilot.integrations.audit import audited
 from release_copilot.integrations.errors import ConflictError, IntegrationError, PermissionDeniedError, PolicyViolationError
 from release_copilot.integrations.http import ServiceClient
 from release_copilot.integrations.models import (
@@ -234,6 +235,7 @@ class ServiceNowClient:
                 )
         return matches[0] if matches else None
 
+    @audited("servicenow.create_change", result=lambda c: {"sys_id": c.sys_id, "number": c.number, "state": c.state})
     async def create_change(self, draft: ChangeRequestDraft) -> ChangeRequest:
         """POST a new change (``draft.to_snow()``). Not retried: a lost response could mean it exists (A6 handles that)."""
         raw = await self._http.post_json(
@@ -244,6 +246,7 @@ class ServiceNowClient:
         )
         return self._change(raw["result"])
 
+    @audited("servicenow.update_change", result=lambda c: {"sys_id": c.sys_id, "number": c.number, "state": c.state})
     async def update_change(self, sys_id: str, **fields: str) -> ChangeRequest:
         """PATCH the given fields. Business-rule refusals (403) raise ``PolicyViolationError``."""
         try:
@@ -268,6 +271,7 @@ class ServiceNowClient:
 
     # ---------------------------------------------------------------------------------------- approvals
 
+    @audited("servicenow.request_approval", result=lambda a: {"sys_id": a.sys_id, "approver": a.approver_sys_id, "state": a.state})
     async def request_approval(self, change_sys_id: str, approver_sys_id: str, *, group_sys_id: str | None = None) -> Approval:
         """Make sure ``approver_sys_id`` has an approval record for the change (state ``requested`` when created).
 

@@ -31,6 +31,7 @@ from release_copilot.agents.assessment import ReleaseAssessment
 from release_copilot.agents.budget import BudgetExceeded
 from release_copilot.agents.run import run_context
 from release_copilot.documents import validate as validation
+from release_copilot.documents.claims import sentences
 from release_copilot.documents.facts import DocumentContext, document_context
 from release_copilot.documents.publish import PublishRefused, ensure_draft_release
 from release_copilot.documents.store import DocumentRecord, DocumentStore, NewDocument
@@ -44,6 +45,7 @@ from release_copilot.documents.writer import (
 )
 from release_copilot.evidence.index import EvidenceIndex
 from release_copilot.evidence.model import EvidenceGap
+from release_copilot.integrations.audit import audit_details
 from release_copilot.integrations.errors import IntegrationError
 from release_copilot.integrations.github import GitHubClient
 from release_copilot.integrations.models import Release
@@ -160,7 +162,8 @@ def build_document_graph(writer: BaseChatModel, store: DocumentStore, github: Gi
     async def publish(state: DocumentState, config: RunnableConfig) -> dict[str, Any]:
         record = state["record"]
         assert record is not None
-        with run_context(config):
+        cited = {c for s in sentences(record.markdown) for c in s.citations}  # what the published text relies on
+        with run_context(config), audit_details(evidence_ids=sorted(cited & state["context"].known_ids)):
             try:
                 release = await ensure_draft_release(github, store, state["assessment"].identity, record)
             except PublishRefused as exc:
