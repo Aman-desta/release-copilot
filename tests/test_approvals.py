@@ -268,6 +268,18 @@ def test_a_rejection_keeps_the_approvers_comments():
     assert status.rejected == (INES,) and status.approved == (MARCUS,) and status.comments == ("Ines Ferreira: Pen test first",)
 
 
+@pytest.mark.parametrize("status", ["waiting", "approved", "rejected"])
+def test_an_asked_step_cant_exist_without_its_request(status):
+    with pytest.raises(ValidationError, match="needs the request"):
+        ApprovalResult(status=status)
+    assert ApprovalResult(status=status, request=request_for(MARCUS)).request is not None
+
+
+@pytest.mark.parametrize("status", ["not_required", "blocked", "skipped", "failed"])
+def test_a_step_that_asked_nobody_needs_no_request(status):
+    assert ApprovalResult(status=status).request is None
+
+
 # ===================================================================================== the request step
 
 

@@ -14,7 +14,7 @@ decides who must approve, and an extra "yes" can't stand in for a missing one.
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from release_copilot.evidence.model import EvidenceGap
 from release_copilot.integrations.models import Approval
@@ -76,6 +76,14 @@ class ApprovalResult(_Frozen):
     escalated: bool = False  # the SLA escalation was sent (at most once per run)
     reason: str = ""
     gaps: tuple[EvidenceGap, ...] = ()
+
+    @model_validator(mode="after")
+    def _asked_means_a_request(self) -> "ApprovalResult":
+        # approval_wait reads the request on every pass: a run must never wait (or end decided) without knowing
+        # whom it asked. Enforced here, not only by request_approvals, so no new code path can build that state.
+        if self.status in ("waiting", "approved", "rejected") and self.request is None:
+            raise ValueError(f"an approval step that is {self.status!r} needs the request it waits on")
+        return self
 
     @property
     def decided(self) -> bool:
