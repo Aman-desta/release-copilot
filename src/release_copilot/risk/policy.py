@@ -9,6 +9,11 @@ a rule naming a signal that doesn't exist is a load error, not a rule that silen
 evidence has a gap). The default is ``trigger``: fail closed, an unknown security scan blocks like a bad one.
 A rule that blocks or sets a minimum tier *must* trigger, because both decide whether a human approves the
 release: ``ignore`` is allowed only on rules that add points or a condition.
+
+**Who approves** is policy too (``approvals``, A7): the groups whose managers approve a change, by tier, and how
+long they have before an escalation. ``support_group`` names the service's own support group (its engineering
+manager); any other name is a ServiceNow group. A low-risk release that proceeds without conditions is a standard
+change (A6) and needs nobody; a ``normal`` change always needs someone, so the tiers above low can't be empty.
 """
 
 import hashlib
@@ -99,11 +104,40 @@ class Rule(_Frozen):
         return self
 
 
+SUPPORT_GROUP = "support_group"  # in an approval route: the service's own support group, from the CMDB
+
+
+class ApprovalPolicy(_Frozen):
+    """Who approves a ``normal`` change, by risk tier, and how long they have (A7)."""
+
+    sla_hours: float = Field(default=24, gt=0, description="After this long without a decision, the run escalates once.")
+    routes: dict[Tier, tuple[str, ...]] = Field(default_factory=lambda: {
+        "low": (SUPPORT_GROUP,),  # a low-risk release with conditions is a normal change: someone checks them
+        "moderate": (SUPPORT_GROUP,),
+        "high": ("Change Advisory Board", "Application Security"),
+        "very_high": ("Change Advisory Board", "Application Security"),
+    })
+
+    @model_validator(mode="after")
+    def _check(self) -> "ApprovalPolicy":
+        empty = [t for t in TIERS if not self.routes.get(t)]
+        if empty:
+            raise ValueError(f"every tier needs at least one approving group (a normal change always needs a human): {empty}")
+        duplicated = [t for t, groups in self.routes.items() if len(set(groups)) != len(groups)]
+        if duplicated:
+            raise ValueError(f"a group is listed twice for {duplicated}")
+        return self
+
+    def groups_for(self, tier: Tier) -> tuple[str, ...]:
+        return self.routes[tier]
+
+
 class ChangePolicy(_Frozen):
     version: str
     block_min_tier: Tier = "high"  # a blocked release is at least this risky
     score_tiers: dict[Tier, int]  # the lowest score for each tier above "low"
     rules: tuple[Rule, ...]
+    approvals: ApprovalPolicy = Field(default_factory=ApprovalPolicy)
 
     @model_validator(mode="after")
     def _check(self) -> "ChangePolicy":

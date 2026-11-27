@@ -124,6 +124,15 @@ def _comment_marker_pattern(idempotency_key: str) -> re.Pattern[str]:
     return re.compile(_REF_TEMPLATE.format(digest=re.escape(_digest(idempotency_key))), re.IGNORECASE)
 
 
+def comment_footer(idempotency_key: str) -> str:
+    """The footer that makes a comment safe to post twice: for code outside the tools (A6's change links)."""
+    return _comment_marker(idempotency_key)
+
+
+def has_comment_footer(body: str, idempotency_key: str) -> bool:
+    return _comment_marker_pattern(idempotency_key).search(body) is not None
+
+
 def _strip_footers(body: str) -> str:
     """Drop footer lines: hidden from the model on read, and never accepted from the model on write."""
     return "\n".join(line for line in body.splitlines() if not _ANY_FOOTER.search(line)).rstrip()

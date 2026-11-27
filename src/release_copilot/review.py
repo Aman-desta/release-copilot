@@ -7,6 +7,9 @@
     uv run python -m release_copilot.review --durable --rerun                    # P1: a new attempt of a finished release
     uv run python -m release_copilot.review --history                            # P1: the latest run's checkpoints
     uv run python -m release_copilot.review --replay <checkpoint_id> --document  # P1: re-run from a checkpoint
+    uv run python -m release_copilot.review --durable --document --change        # A6: also raise the change request
+    uv run python -m release_copilot.review --durable --document --change --approvals   # A7: ask, then wait for approval
+    uv run python -m release_copilot.review --wake                               # A7: the SLA timer's wake (a cron runs it)
 
 With the mocks running (``make up``) and the tracing backends (``make obs-up``), it prints the trace id: the same
 trace in Phoenix and Langfuse. ``--scenario`` sends ``X-Mock-Scenario`` with every request (refused in production).
@@ -27,7 +30,7 @@ from release_copilot.config import Settings, get_settings
 from release_copilot.documents.store import PostgresDocumentStore
 from release_copilot.evidence.model import ReleaseIdentity
 from release_copilot.observability.tracing import configure_tracing
-from release_copilot.persistence.durable import run_release
+from release_copilot.persistence.durable import run_release, wake_release
 from release_copilot.persistence.history import checkpoints, replay
 from release_copilot.persistence.postgres import open_persistence
 from release_copilot.risk.policy import load_policy
@@ -46,7 +49,19 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--rerun", action="store_true", help="with --durable: start a new attempt even if the release finished")
     parser.add_argument("--history", action="store_true", help="list the latest run's checkpoints and exit")
     parser.add_argument("--replay", metavar="CHECKPOINT_ID", help="re-run the latest run from this checkpoint (durable)")
-    return parser.parse_args()
+    parser.add_argument("--change", action="store_true", help="with --document: raise the ServiceNow change request, link it from Jira (A6)")
+    parser.add_argument("--approvals", action="store_true", help="with --change: ask the tier's approvers and wait for them (A7)")
+    parser.add_argument("--wake", action="store_true", help="wake the release's waiting run (the SLA timer): it re-reads the approvals")
+    args = parser.parse_args()
+    if args.change and not args.document:
+        parser.error("--change needs --document: the change request's plans come from the release document")
+    if args.approvals and not args.change:
+        parser.error("--approvals needs --change: the approvers approve the change request")
+    if args.approvals and not args.durable:
+        parser.error("--approvals needs --durable: a run that waits for people has to be checkpointed")
+    if args.wake:
+        args.durable = args.document = args.change = args.approvals = True  # the graph the waiting run was built with
+    return args
 
 
 async def main() -> None:
@@ -65,7 +80,7 @@ async def main() -> None:
         else:
             async with Toolbox.from_settings(settings) as box:
                 store = PostgresDocumentStore(settings.database_conninfo(), settings.db_schema) if args.document else None
-                result = await run_supervisor(build_supervisor(box, documents=store, change_policy=load_policy()), identity, run_id=run_id, scenario=args.scenario)
+                result = await run_supervisor(build_supervisor(box, documents=store, change_policy=load_policy(), change_requests=args.change), identity, run_id=run_id, scenario=args.scenario)
     finally:
         if tracing is not None:
             tracing.shutdown()  # flushes the last spans before the process exits
@@ -85,6 +100,22 @@ async def main() -> None:
             print(f"  [{issue.kind}] {issue.section}: {issue.detail}")
         for gap in doc.gaps:
             print(f"  gap {gap.error_type}: {gap.message}")
+    if (change := result.change) is not None:
+        fields = f" ({', '.join(change.updated_fields)})" if change.updated_fields else ""
+        print(f"change request: {change.status}{fields}: {change.reason}")
+        if change.commented:
+            print(f"  linked from {', '.join(change.commented)}")
+        for gap in change.gaps:
+            print(f"  gap {gap.error_type}: {gap.message}")
+    if (approval := result.approval) is not None:
+        print(f"approval: {approval.status}{' (escalated)' if approval.escalated else ''}: {approval.reason}")
+        for comment in approval.decision.comments if approval.decision else ():
+            print(f"  {comment}")
+        for gap in approval.gaps:
+            print(f"  gap {gap.error_type}: {gap.message}")
+    elif (waiting := result.waiting) is not None:
+        print(f"waiting for approval of {waiting['change']}: {', '.join(waiting['pending'])} (due {waiting['due_at']})")
+        print("  the process can exit: an approval in ServiceNow wakes the run (webhook), or --wake")
     print(f"usage: {result.usage['total_tokens']} tokens, ${result.usage['total_cost_usd']}")
     if result.trace_id is None:
         print("tracing is off (RELEASE_COPILOT_TRACING__ENABLED=true to turn it on)")
@@ -99,7 +130,10 @@ async def main() -> None:
 async def _durable(args: argparse.Namespace, settings: Settings, identity: ReleaseIdentity) -> SupervisorRun | None:
     """P1: the run goes through ``run_release`` (or ``replay``) on Postgres. None when nothing ran."""
     async with open_persistence(settings) as p, Toolbox.from_settings(settings) as box:
-        graph = build_supervisor(box, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy())
+        graph = build_supervisor(
+            box, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy(),
+            change_requests=args.change, approvals=args.approvals,
+        )
         if args.history:
             latest = await p.runs.latest(identity.correlation_id)
             if latest is None:
@@ -109,6 +143,10 @@ async def _durable(args: argparse.Namespace, settings: Settings, identity: Relea
             for c in await checkpoints(graph, latest.thread_id):
                 print(f"  {c.checkpoint_id}  step {c.step:>2}  {c.source:<6} wrote {','.join(c.wrote) or '-':<24} next {','.join(c.next) or 'END'}")
             return None
+        if args.wake:
+            woke = await wake_release(graph, identity.correlation_id, runs=p.runs, wake={"source": "sla"}, audit=p.audit)
+            print(f"wake: {woke.action}: {woke.reason}")
+            return woke.result
         if args.replay:
             done = await replay(graph, identity, args.replay, runs=p.runs, audit=p.audit)
         else:

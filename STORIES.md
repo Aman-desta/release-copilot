@@ -16,8 +16,8 @@ Each story's status goes at the end of its `###` heading line: *(none)* = open �
 
 | Status | Stories |
 |---|---|
-| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1 |
-| Next up | A6 |
+| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6 |
+| Next up | A8 |
 
 **Suggested order:** F2, F3, T1, T2, T3, T4, T5 → A1, A2, A3 (first end-to-end run) → O1 (trace everything from here on) →
 A4, A5, P1, A6, A7, A8 → P2, P3 → G1, G2 → O2, O3, O4 → M1, M2 → S1, S2, S3 → X1, X2.
@@ -195,7 +195,7 @@ plus findings; a real-model smoke test (marked `@pytest.mark.live`, skipped by d
 
 **Acceptance:** matches `expected.decision` and `expected.risk` for all scenarios; property test that the LLM output never changes the tier.
 
-### A6 [P0, M] Idempotent change-request creation
+### A6 [P0, M] Idempotent change-request creation ✅ Done
 - Maps the document and risk onto ServiceNow fields (short description, description, type, risk, impact, CI,
   group, planned window, implementation, backout and test plans, justification).
 - **Idempotent:** `correlation_id = payments-api@2.4.0`; query first, then create or update; safe under retries and re-runs of the same thread.
@@ -203,7 +203,7 @@ plus findings; a real-model smoke test (marked `@pytest.mark.live`, skipped by d
 
 **Acceptance:** running the same release twice, or crashing after the POST and before the checkpoint, leaves exactly one CR.
 
-### A7 [P0, L] Risk-tiered approval routing with durable human-in-the-loop
+### A7 [P0, L] Risk-tiered approval routing with durable human-in-the-loop ✅ Done
 - Routing from policy: low → standard change (no human); moderate → Payments EM; high → CAB + AppSec; any
   security blocker → the change is not raised for approval and the run ends blocked.
 - Creates `sysapproval_approver` records, notifies approvers (Teams card with the summary and a link), then

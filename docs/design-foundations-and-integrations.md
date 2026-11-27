@@ -426,14 +426,14 @@ they'll get the same escaping.
 
 | Item | Why it's acceptable for now | Where it gets addressed |
 |---|---|---|
-| POST is never retried, even after a 429 or connection refused (cases where the request was certainly not processed) | Safe, slightly too strict | Idempotency keys (A6) |
+| POST is never retried, even after a 429 or connection refused (cases where the request was certainly not processed) | Safe, slightly too strict; A6 resolves an unknown outcome by looking the change up instead (agents doc, D49) | Retry the certainly-unprocessed cases, if it matters |
 | A Jira issue with an unexpected shape raises a bare `KeyError` from the client | Rare; the mocks are well-formed | Done in T5: tools turn it into a structured `UnexpectedResponse` (agents doc, D19) |
 | Bold or italic text that ends in a space renders as literal `**…**` | Cosmetic for an LLM reader | Small ADF fix |
 | Race between checking the slots and swapping (another deployer acts in between) | Detected by the check after the swap | A7 change window / single writer |
 | Hand-written OAuth and long-running-operation polling | A deliberate learning choice | Wrap `azure-identity` / `azure-mgmt-web` in production |
 | Prices in `pricing.py` are hard-coded | Cost is advisory | Check against provider pricing before relying on it |
 | `update_change` turns every 403 into `PolicyViolationError`, including ACL refusals | ServiceNow uses the same error shape for both | Refine if ACL errors show up in practice |
-| `update_change` sends any field (no allow-list); a detected duplicate `correlation_id` reports `status=409` though no HTTP 409 occurred | Callers are internal; values are validated by ServiceNow | Typed update model in A6 |
+| `update_change` sends any field (no allow-list); a detected duplicate `correlation_id` reports `status=409` though no HTTP 409 occurred | Callers are internal; A6 sends only the draft's fields that differ (`changed_fields`) | A typed update model, if more callers appear |
 | ServiceNow queries support AND only | No current story needs OR | Extend `Q` when one does |
 
 ## 6. Glossary

@@ -38,7 +38,7 @@ flowchart TB
 
     out["ReleaseAssessment<br/>evidence · findings · coverage · gaps"]
     doc["Release document (A4)<br/>validated citations · versioned in Postgres<br/>draft GitHub release"]
-    next["<i>planned:</i> risk (A5) → change request (A6)<br/>→ human approval (A7) → deploy / rollback (A8)"]
+    next["risk (A5) → change request (A6) → approval (A7, waits for people)<br/><i>planned:</i> deploy / rollback (A8)"]
 
     trigger --> run --> SUP
     collect -- "deterministic fetch,<br/>no model" --> http
@@ -117,7 +117,9 @@ flowchart TD
     risk --> document
     finalize -- "built with a document store" --> document["<b>document</b> subgraph (A4)<br/>write, validate, revise once,<br/>store, publish the draft"]
     finalize -- "neither" --> E((END))
+    document -- "built with change_requests" --> change["<b>change</b> (A6, code)<br/>ensure one ServiceNow change,<br/>link it from the tickets"]
     document --> E
+    change --> E
 ```
 
 ### What each node reads and writes
@@ -465,13 +467,13 @@ flowchart LR
 The decision is complete before the model is called, and the only thing copied from the model's answer is the
 rationale text and its tier *opinion* (`model_tier`, recorded, never used).
 
-### What comes after the risk *(planned)*
+### What comes after the risk
 
 ```mermaid
 flowchart LR
     A5["A5 risk<br/>tier and decision"] --> A6["A6 change request<br/>idempotent (correlation_id)"]
     A6 --> A7["A7 approval by risk tier<br/>interrupt() + Postgres checkpointer<br/>resume on webhook"]
-    A7 --> A8["A8 slot swap, health watch,<br/>rollback"]
+    A7 --> A8["A8 slot swap, health watch,<br/>rollback (planned)"]
 ```
 
 ---
@@ -551,6 +553,97 @@ none repeated. Audit: one `started`/`succeeded` pair with `writes=1`.
 
 **Time travel.** `review --history` lists the checkpoints (`step`, `wrote`, `next`); `review --replay <id>` re-runs
 from one as the same run, forking the thread.
+
+## 11d. The change request (A6)
+
+**Code:** `changes/mapping.py`, `changes/ensure.py`, `changes/jira.py`, `changes/flow.py`. **Why:** design doc
+D49–D51.
+
+The `change` node runs after `document`, only when the supervisor is built with `change_requests=True` (it needs
+the risk and the document). It has no model: the rules and the document decide.
+
+```mermaid
+flowchart TD
+    N["change node"] --> B{"risk decision"}
+    B -- "block" --> K["skipped: no change"]
+    B -- "proceed" --> V{"valid document?"}
+    V -- "no" --> K
+    V -- "yes" --> M["build_change_draft (code)"]
+    M --> Q["find_change_by_correlation_id<br/>(ServiceNow now, not the evidence)"]
+    Q -- "none" --> C["create_change"]
+    C -- "timeout or 5xx" --> Q2["look up once more"]
+    Q2 -- "found" --> RC["recovered"]
+    Q2 -- "not found" --> ER["report the error"]
+    Q -- "Closed or Canceled" --> CL["stop: a person decides"]
+    Q -- "approval requested" --> LK["locked: leave it alone"]
+    Q -- "still the draft" --> DF{"fields differ?"}
+    DF -- "no" --> UN["unchanged: nothing sent"]
+    DF -- "yes" --> UP["update those fields"]
+    C -- "created" --> J
+    RC --> J
+    UN --> J
+    UP --> J
+    LK --> J["one Jira comment per ticket<br/>(D22 footer, checked first)"]
+```
+
+**The crash case.** The process dies after `create_change` and before the `change` node's checkpoint. The
+resumed run re-runs the node with the same evidence, which still says "no change yet". The lookup at write time
+finds the change, so it is `unchanged`: one change request, one POST, and one `started`/`succeeded` audit pair
+with the change number in its result.
+
+## 11e. Approval: a human in the loop that survives restarts (A7)
+
+**Code:** `approvals/routing.py`, `approvals/model.py`, `approvals/flow.py`, `approvals/webhook.py`,
+`persistence/durable.py` (`wake_release`). **Why:** design doc D52–D55.
+
+The `approval` node is a subgraph after `change`, added with `build_supervisor(..., approvals=True)`. It needs a
+checkpointer: a run that waits for people must be able to stop.
+
+```mermaid
+flowchart TD
+    R["approval_request"] --> T{"what is there to approve?"}
+    T -- "risk blocks, or no change" --> E1["blocked / skipped / failed"]
+    T -- "standard change" --> E2["not_required"]
+    T -- "normal change" --> A["route by tier (policy)<br/>one approval record per manager<br/>Teams card"]
+    A --> W["approval_wait:<br/>read the records (ServiceNow)"]
+    W -- "all approved" --> OK["approved"]
+    W -- "any rejected" --> NO["rejected<br/>(the change is back in New)"]
+    W -- "pending, past the SLA,<br/>not escalated" --> ES["escalation card<br/>escalated = true"]
+    ES --> W
+    W -- "pending" --> I["interrupt()<br/>the invocation returns, runs row = waiting"]
+    I -. "wake: webhook or SLA timer<br/>Command(resume=...)" .-> W
+```
+
+**One approval, end to end.**
+
+```mermaid
+sequenceDiagram
+    participant P1 as process 1
+    participant DB as Postgres checkpointer
+    participant SN as ServiceNow
+    participant P2 as process 2 (webhook)
+    P1->>SN: request_approval (Dana Reyes)
+    P1->>DB: checkpoint after approval_request
+    P1->>SN: read approvals: pending
+    P1->>DB: interrupt saved, run waiting
+    Note over P1: the process exits or is killed
+    SN->>SN: Dana approves
+    SN->>P2: POST /webhooks/servicenow
+    P2->>DB: thread stopped at an interrupt?
+    P2->>DB: Command(resume=doorbell)
+    P2->>SN: approval_wait runs again: read approvals
+    P2->>DB: approved, run succeeded
+    SN->>P2: the same callback again
+    P2->>DB: not stopped at an interrupt: no-op
+```
+
+**Why the wake value is ignored.** It only says who rang. `approval_wait` reads ServiceNow on every pass and
+*before* it waits, so a forged "approved" changes nothing, a duplicate is a no-op, and a decision made while no
+process was running is still found.
+
+**Why escalation doesn't interrupt in the same pass.** On a resume the node runs again from its first line.
+Anything before the `interrupt()` call runs again, so the escalation is its own pass: it returns
+`escalated=True` (checkpointed), and the loop comes straight back to wait.
 
 ---
 

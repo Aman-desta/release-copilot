@@ -13,6 +13,11 @@ checkpoint thread, asks ``plan_run`` what to do, and does it:
     wait     the latest run is waiting for a human (an ``interrupt()``, A7): only the approval resumes it
     refuse   the latest run keeps failing (``MAX_RESUMES``): a person has to look
 
+``wake_release`` is the other way in, for a run that waits (A7): the ServiceNow webhook and the SLA timer call it.
+It resumes the thread with ``Command(resume=wake)`` only if the thread is really stopped at an ``interrupt()``;
+anything else (a duplicate callback after the run moved on, a release nobody runs) is a no-op. It never
+*starts* or *crash-resumes* a run: that is ``run_release``'s decision, with its resume limit.
+
 **What "without repeating side effects" rests on.** The checkpointer saves a node's writes when the node
 finishes. A crash *inside* a node loses that node's progress, so on resume the node runs again from its start.
 Everything a node does to the outside world must therefore be safe to do twice: the writes are "ensure state"
@@ -22,10 +27,12 @@ repeated call is a second ``started``/``succeeded`` pair with ``writes=0``.
 """
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -235,6 +242,63 @@ async def run_release(
         return ReleaseRun(plan=plan, record=record, result=result)
 
 
+WakeAction = Literal["resumed", "not_waiting", "unknown"]
+
+
+@dataclass(frozen=True)
+class WakeResult:
+    action: WakeAction
+    release: str
+    reason: str
+    record: RunRecord | None = None  # the run after the wake (resumed), or the latest run as found
+    result: SupervisorRun | None = None  # None unless resumed
+
+
+async def wake_release(
+    graph: CompiledStateGraph,
+    release: str,
+    *,
+    runs: RunStore,
+    wake: Mapping[str, Any],
+    audit: AuditSink | None = None,
+    budget: RunBudget = DEFAULT_BUDGET,
+    callbacks: list[Any] | None = None,
+) -> WakeResult:
+    """Resume ``release``'s latest run if it is waiting at an ``interrupt()`` (A7); otherwise do nothing.
+
+    ``wake`` says why (``{"source": "servicenow", ...}``, ``{"source": "sla"}``): the node it resumes reads the
+    decision from ServiceNow, never from here. Raises ``RunInProgress`` if the release's lock is held: the run is
+    busy, and the caller should come back (the webhook answers 409 so ServiceNow retries). A wake that arrives
+    while the run is between "asked" and "waiting" is not lost even if dropped: the wait node reads before it waits.
+    """
+    if graph.checkpointer is None:
+        raise ValueError("wake_release needs a graph compiled with a checkpointer")
+    if not wake:
+        raise ValueError("a wake must not be empty: LangGraph ignores a falsy resume value")
+    async with runs.lock(release):
+        latest = await runs.latest(release)
+        if latest is None:
+            return WakeResult(action="unknown", release=release, reason=f"{release} has no runs: nothing to wake")
+        config: RunnableConfig = {"configurable": {"thread_id": latest.thread_id}}
+        snapshot = await graph.aget_state(config)
+        if not any(task.interrupts for task in snapshot.tasks):
+            state = "finished" if snapshot.created_at is not None and not snapshot.next else "not stopped at an approval"
+            return WakeResult(action="not_waiting", release=release, reason=f"{latest.run_id} is {state}: the wake changes nothing", record=latest)
+
+        identity: ReleaseIdentity = snapshot.values["identity"]
+        record = await runs.update(latest.run_id, status="running", error_type=None)  # not a crash: resumes stays as it is
+        try:
+            result = await run_supervisor(
+                graph, identity, run_id=record.run_id, thread_id=record.thread_id, scenario=record.scenario,
+                budget=budget, callbacks=callbacks, audit=audit, wake=wake,
+            )
+        except BaseException as exc:
+            await runs.update(record.run_id, status="failed", error_type=type(exc).__name__)
+            raise
+        record = await record_invocation(runs, record, result, await thread_state(graph, record.thread_id))
+        return WakeResult(action="resumed", release=release, reason=f"{record.run_id} woke up ({wake.get('source', 'wake')}): {record.status}", record=record, result=result)
+
+
 async def record_invocation(runs: RunStore, record: RunRecord, result: SupervisorRun, after: ThreadState) -> RunRecord:
     """Add one invocation's usage to the run, and set its status and outcome from where the thread stopped."""
     cost = result.usage.get("total_cost_usd")
@@ -262,4 +326,12 @@ def run_outcome(result: SupervisorRun) -> dict[str, Any]:
             outcome["document_version"] = result.document.record.version
         if result.document.release is not None:
             outcome["github_release_id"] = result.document.release.id
+    if result.change is not None:
+        outcome |= {"change": result.change.status}
+        if result.change.number is not None:
+            outcome["change_number"] = result.change.number
+    if result.approval is not None:
+        outcome |= {"approval": result.approval.status, "escalated": result.approval.escalated}
+    elif result.waiting is not None:
+        outcome |= {"approval": "waiting", "waiting_on": result.waiting.get("pending", [])}
     return outcome

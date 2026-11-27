@@ -653,6 +653,115 @@ release lock, keeps the `run_id`, and every write is audited.
 **Why it matters.** A replay re-executes real nodes, side effects included. It is safe for the same reason a resume
 is (ensure-state writes, stable keys), and it is visible in the audit trail like any other run.
 
+### D49. One change request per release: query at write time, and a lost answer is read, not retried (A6)
+
+**What.** `changes.ensure.ensure_change_request` makes sure ServiceNow has exactly one change request for the
+release's `correlation_id` (`payments-api@2.4.0`). It looks the change up at the moment of the write, creates it
+if there is none, updates only the fields that differ while the change is still the copilot's draft, and leaves
+it alone once approval was requested. When the create fails with "upstream unavailable" (a timeout or a 5xx after
+the request was sent), it looks the change up once more instead of retrying: found means it was created
+(`recovered`), not found means the error is reported and the next run starts from the lookup again. A Closed or
+Canceled change, or two changes with the same `correlation_id`, stop the step: a person decides.
+
+**Why.**
+- ServiceNow has no idempotency key on create. The `correlation_id` plus a lookup is the key.
+- The lookup can't come from the evidence. `evidence.service.existing_change` was read when the run started and
+  is checkpointed: after a crash between the POST and the next checkpoint, the resumed run's snapshot still says
+  "no change yet". The acceptance test checks exactly that case.
+- A timeout on a non-idempotent write means the outcome is unknown, not that it failed. The HTTP error says
+  `retryable=True`, which is true of the call and wrong for the decision: retrying the POST is how duplicates
+  are made. Reading the system resolves it.
+- A change under approval belongs to the approvers (A7). Editing it would change what they are approving.
+
+**Trade-off.** A create that failed with an unknown outcome and isn't visible yet (ServiceNow still processing it)
+is reported as a failure; the next run's lookup finds it. P1's per-release lock rules out two runs racing here.
+
+### D50. The change request is mapped in code, and holds nothing per run (A6)
+
+**What.** `changes.mapping.build_change_draft` derives every field from the risk assessment, the evidence and the
+validated release document: type (standard only for low risk and an unconditional proceed), risk code from the
+tier, impact from the CI's criticality, CI and group from the CMDB evidence, a window from the evidence's
+collection time, and the plans from document sections. No model writes or decides any of it. The description
+names the document by its GitHub link, not its version, and carries no run id.
+
+**Why.**
+- High-risk writes are deterministic steps, not tools (section 1). The model's prose reaches the change only
+  through the validated document.
+- Same inputs give the same draft, which is what makes "update only what differs" send nothing on a re-run.
+- A run's own writes become the next run's evidence (the change, the Jira links, the GitHub draft), so a re-run
+  stores a new document *version* even when nothing else changed. A field naming the version, or the run, would
+  update the change on every re-run. We found this when the re-run acceptance test updated the description.
+
+### D51. The tickets link the change once, with the same footer as the agents' comments (A6)
+
+**What.** After the change is ensured, each ticket in scope gets a comment with the change number, ending with the
+D22 footer for the key `change-request:<correlation id>`. A ticket that already has that footer is skipped, and
+the check reads Jira at that moment, not the evidence.
+
+**Why.** One footer format for the whole app: the dedupe rule is the same, and the tools already hide footers from
+the model when it reads tickets. A crash after some comments leaves the rest to the resume, without duplicates.
+
+### D52. Who approves is policy, resolved to people in code (A7)
+
+**What.** The change policy's `approvals.routes` names the groups that approve each risk tier: the service's own
+support group (`support_group`, its engineering manager) for low and moderate, the Change Advisory Board and
+Application Security for high and very high. `approvals.routing` turns them into each group's manager, asks a
+person who manages two groups once, and fails closed (`ApproverNotFound`) when a group or its manager is missing.
+A standard change (low risk, no conditions, decided by A6) asks nobody. A blocked release never reaches this step:
+it has no change request (A6), so nobody is asked to approve something that can't ship.
+
+**Why.**
+- Who may approve what is a compliance rule, so it lives next to the risk rules, reviewed like them, and the
+  loader rejects a tier with nobody (a `normal` change always needs a human).
+- Failing closed: asking fewer people than the route says would look like an approval nobody gave.
+
+### D53. The run waits in the checkpointer, not in a process (A7)
+
+**What.** The approval step is a subgraph after `change`: `approval_request` asks (one `sysapproval_approver`
+record per approver, idempotent, then a Teams card), and `approval_wait` calls `interrupt()` while a decision is
+pending. The invocation returns, the `runs` row says `waiting`, and the process can exit. The thread waits in
+Postgres for as long as the approvers take. `durable.wake_release` resumes it with `Command(resume=...)`.
+
+**Why.**
+- Approvals take hours or days. A process blocked that long is lost on every deploy or crash; a checkpoint isn't.
+- Asking is its own node so the records and the card are checkpointed before the wait: a resume re-runs only
+  `approval_wait`, never the ask.
+- `run_release` already answers `wait` for an interrupted thread (P1): starting the release again neither skips
+  nor repeats the wait.
+
+### D54. The callback is a doorbell: the decision is read from ServiceNow (A7)
+
+**What.** `POST /webhooks/servicenow` reads only the release (`correlation_id`) from the callback and wakes that
+release's run. The resume value says why the run woke up; it is never used as the decision. `approval_wait` reads
+the approval records on every pass, *before* it waits, and rolls them up (`approval_status`: any rejection rejects,
+all required approvals approve, anything else is pending). `wake_release` resumes a thread only if it is stopped at
+an `interrupt()`; otherwise it is a no-op (`not_waiting`). A wake that finds the release's lock held answers 409
+with `Retry-After`.
+
+**Why.**
+- Safety: anyone who can reach the endpoint could post "approved". With the doorbell design the worst a forged or
+  replayed callback does is one extra read.
+- Idempotency for free: a duplicate callback finds the run finished (`not_waiting`), or still waiting on someone
+  else, reads, and waits again. No dedupe table.
+- Ordering and loss: a decision made while the process was down, or before the run reached the wait, is found by
+  the read. That is why the read comes before the `interrupt()`, not after it.
+- Two LangGraph facts the tests pin down: a resumed node runs again from its first line, and a falsy resume value
+  (`Command(resume={})`) is treated as no resume, so the node just waits again. Wakes are never empty.
+
+**Trade-off.** Each wake costs a ServiceNow read and a graph invocation. Fine for a handful of approvers.
+
+### D55. Escalation past the SLA is sent once, as its own pass before waiting (A7)
+
+**What.** The request records `due_at` (`requested_at` plus `approvals.sla_hours`). When `approval_wait` finds the
+decision still pending past it, it sends one escalation card naming who hasn't decided, returns `escalated=True`
+*without* interrupting, and the graph loops straight back to the node, which then waits. Something has to wake the
+run for that: the SLA timer (`review --wake`, run by a scheduler) calls `wake_release` like the webhook does.
+
+**Why.** Code before an `interrupt()` runs again every time the node resumes. A card sent and then followed by an
+interrupt in the same pass would be sent again on every wake, because the flag saying it was sent is only saved
+when the node returns. Making the side effect its own finished pass checkpoints the flag before the wait. The
+general rule: a side effect in a node that may interrupt must be idempotent, or be in a step that completes first.
+
 ---
 
 ## 5. Known limitations and follow-ups
@@ -682,12 +791,21 @@ is (ensure-state writes, stable keys), and it is visible in the audit trail like
 | Ticket titles reach the writer (descriptions and comments don't) | Titles are short and inside `<evidence>` | G1: the sanitizer over the brief |
 | ~~`PostgresDocumentStore` opens a connection per call~~ | | **Done in P1**: the shared pool (`persistence/postgres.py`); a connection per call remains for scripts |
 | The model's tier opinion is only recorded; a model that thinks the risk is higher can't raise it | The story keeps the tier fully deterministic | O-stories: track model_tier disagreement in evals; a "model escalates" rule that adds a condition, if wanted |
-| The release document doesn't show the risk assessment yet | A4 ran before A5 existed | A6 (the change request carries the tier and rationale); add a risk section to the document then |
+| The release document doesn't show the risk assessment yet | A4 ran before A5 existed; the change request carries the tier, factors and rationale (A6, D50) | Add a risk section to the document |
 | Severity of a medium alert, coverage trends and error rates don't affect the score | Not in the story's rule list | Add signals and rules; the property tests cover new rules as long as they only add risk |
 | A run's token usage from an invocation that crashed is lost from `runs.total_tokens` | The tracker lives in the process; traces still have it | Read the totals from the trace (O1) or persist usage per node |
-| A `started` audit row with no outcome is not reconciled automatically | It only happens when a process dies mid-request; the resume re-checks the system anyway | An admin report of open calls; A6/A8 re-read state before acting |
+| A `started` audit row with no outcome is not reconciled automatically | It only happens when a process dies mid-request; the resume re-checks the system anyway (A6 looks the change up before acting, D49) | An admin report of open calls; A8 re-reads the slots before acting |
 | The audit trail has no hash chain | Triggers stop changes through SQL; DDL is visible in migrations and Postgres logs | A per-row hash of the previous row, if tamper evidence is required |
-| `run_release` is called from the CLI only | The API (S1) and the event trigger (S2) don't exist yet | S1/S2 call `run_release`; A7's webhook resumes with `Command(resume=...)` |
+| A create whose outcome was unknown and isn't visible yet is reported as failed | The next run's lookup finds it; P1's lock stops two runs racing | Wait and look again a few times before reporting, if ServiceNow lags in practice |
+| The change window is fixed (next weekday, 19:00-20:00 UTC) | Matches the team's change history | A7: windows from a change calendar or policy |
+| A change edited by a person while still New is overwritten field by field on the next run | It is the copilot's draft until approval is requested | Lock fields a person edited (compare with the audit trail's hash), if teams edit drafts |
+| `run_release` is called from the CLI only | The API (S1) and the event trigger (S2) don't exist yet | S1/S2 call `run_release`; A7's webhook already resumes waiting runs (`wake_release`, D54) |
+| The webhook has no authentication | A callback can't decide anything (D54); the worst it does is cost a read | S1/G2: a shared secret or mTLS from ServiceNow, and a rate limit per release |
+| The webhook runs the resumed graph inside the HTTP request | After the approval only A8 runs, and ServiceNow's timeout is generous | S2: put the wake on a queue (Service Bus) and answer 202 |
+| Nothing schedules the SLA wake yet: `review --wake` has to be run by a cron | The escalation logic is in the graph and tested; only the trigger is missing | S2: a scheduled message per waiting run, due at `due_at` |
+| The SLA counts from when this run asked; a re-run of the release restarts the clock | Re-runs of a waiting release are rare (`run_release` answers `wait`) | Use the earliest approval record's creation time |
+| After a rejection, a re-run ends rejected again (the records still say so) | Rejection is a person's decision; the copilot shouldn't re-ask on its own | A new version, or a person resets the approvals; a "re-request" command later |
+| Approvers are resolved when the run asks; a manager who changes later isn't followed | ServiceNow's own delegation covers absences | Re-resolve on escalation, if teams need it |
 
 ## 6. Glossary
 

@@ -15,6 +15,9 @@
 - **finalize**: the ``ReleaseAssessment``: evidence, findings with verified citations, and coverage by the policy.
 - **document** (A4, when a document store is given): the release document subgraph (``documents/graph.py``):
   write, validate citations, revise once, store, publish the GitHub draft.
+- **change** (A6) and **approval** (A7, a subgraph: ``approvals/flow.py``): raise the change request, ask the
+  tier's approvers, and wait for them with ``interrupt()``. A waiting run's invocation returns; a wake
+  (``durable.wake_release``) resumes the thread.
 
 Budgets: each worker has its own (A2); the run has a global token and cost budget (``budget.BudgetGuard``), and a
 ``recursion_limit`` per graph. Running out is a gap, never a crash.
@@ -79,6 +82,9 @@ from release_copilot.agents.run import (
     run_info,
 )
 from release_copilot.agents.workers import WORKERS, WorkerSpec
+from release_copilot.approvals.flow import Clock, build_approval_graph, utc_now
+from release_copilot.approvals.model import ApprovalResult
+from release_copilot.changes.flow import ChangeResult, raise_change_request
 from release_copilot.documents.facts import DocumentContext
 from release_copilot.documents.graph import DocumentResult, build_document_graph
 from release_copilot.documents.store import DocumentStore
@@ -122,6 +128,8 @@ class SupervisorOutput(TypedDict):
     assessment: ReleaseAssessment
     document: NotRequired[DocumentResult]  # only when the supervisor was built with a document store (A4)
     risk: NotRequired[RiskAssessment]  # only when the supervisor was built with a change policy (A5)
+    change: NotRequired[ChangeResult]  # only when built with change_requests=True (A6)
+    approval: NotRequired[ApprovalResult]  # only when built with approvals=True (A7), once the step has finished
 
 
 class SupervisorState(TypedDict):
@@ -138,6 +146,8 @@ class SupervisorState(TypedDict):
     assessment: ReleaseAssessment
     document: DocumentResult
     risk: RiskAssessment
+    change: ChangeResult
+    approval: ApprovalResult
 
 
 class WorkerJob(TypedDict):
@@ -175,7 +185,14 @@ def build_supervisor(
     checkpointer: BaseCheckpointSaver | None = None,
     documents: DocumentStore | None = None,
     change_policy: ChangePolicy | None = None,
+    change_requests: bool = False,
+    approvals: bool = False,
+    clock: Clock = utc_now,
 ) -> CompiledStateGraph:
+    if change_requests and (change_policy is None or documents is None):
+        raise ValueError("change_requests needs a change_policy (the risk) and a document store (the plans)")
+    if approvals and not change_requests:
+        raise ValueError("approvals needs change_requests: the approvers approve the change request")
     planner = models("supervisor").with_structured_output(FollowUpPlan, include_raw=True)
 
     def known_ids(state: SupervisorState) -> set[str]:
@@ -291,6 +308,18 @@ def build_supervisor(
         # the supervisor's state, so no wrapper is needed and its nodes show up in the same trace.
         graph.add_node("document", build_document_graph(models("writer"), documents, box.github))
         tail.append("document")
+    if change_requests:
+        # A deterministic step, not a tool: the rules and the document decide, no model (A6).
+        async def change(state: SupervisorState, config: RunnableConfig) -> dict:
+            return {"change": await raise_change_request(box, state["assessment"], state["risk"], state["document"], config)}
+
+        graph.add_node("change", change)
+        tail.append("change")
+    if approvals:
+        assert change_policy is not None  # checked above, with change_requests
+        # A subgraph that may interrupt(): the run stops there until a wake resumes the thread (A7).
+        graph.add_node("approval", build_approval_graph(box, change_policy.approvals, clock=clock))
+        tail.append("approval")
     for a, b in zip(tail, [*tail[1:], END], strict=True):
         graph.add_edge(a, b)
     return graph.compile(name="supervisor", checkpointer=checkpointer)
@@ -303,6 +332,9 @@ class SupervisorRun:
     trace_id: str | None = None  # the OTel trace id (32 hex digits), the same in Phoenix and Langfuse; None when tracing is off
     document: DocumentResult | None = None  # A4: when the supervisor was built with a document store
     risk: RiskAssessment | None = None  # A5: when the supervisor was built with a change policy
+    change: ChangeResult | None = None  # A6: when the supervisor was built with change_requests=True
+    approval: ApprovalResult | None = None  # A7: once the approval step finished (None while it waits)
+    waiting: dict[str, Any] | None = None  # A7: what the run waits for (the interrupt's payload), when it stopped to wait
 
 
 async def run_supervisor(
@@ -317,11 +349,14 @@ async def run_supervisor(
     resume: bool = False,
     audit: AuditSink | None = None,
     checkpoint_id: str | None = None,
+    wake: Mapping[str, Any] | None = None,
 ) -> SupervisorRun:
     """One invocation of the supervisor. ``resume=True`` continues the thread from its last checkpoint (P1: the
     input is ``None``, so LangGraph runs only what didn't finish); it needs a checkpointer and the run's own
     ``run_id`` and ``thread_id``. ``usage`` counts this invocation only. ``audit`` receives every write (P1).
-    ``checkpoint_id`` (with ``resume``) replays from that checkpoint instead of the latest: time travel, a fork."""
+    ``checkpoint_id`` (with ``resume``) replays from that checkpoint instead of the latest: time travel, a fork.
+    ``wake`` resumes a thread stopped at an ``interrupt()`` (A7): ``Command(resume=wake)``. It must not be empty:
+    LangGraph treats a falsy resume value as no resume, and the node would just wait again."""
     tracker = UsageTracker()
     thread_id = thread_id or release_thread_id(identity, run_id)
     config = run_config(
@@ -331,12 +366,15 @@ async def run_supervisor(
         callbacks=[tracker, BudgetGuard(budget, tracker), *(callbacks or [])],
         audit=audit,
     )
+    if wake is not None and (not wake or resume or checkpoint_id is not None):
+        raise ValueError("a wake is a non-empty mapping, on its own (not with resume or a checkpoint_id)")
     if checkpoint_id is not None:
         if not resume:
             raise ValueError("a checkpoint_id is a replay: it needs resume=True")
         config = cast(RunnableConfig, {**config, "configurable": {**config.get("configurable", {}), "checkpoint_id": checkpoint_id}})
     with run_span(run_id=run_id, thread_id=thread_id, release=identity.correlation_id, scenario=scenario) as span:
-        out = await supervisor.ainvoke(None if resume else SupervisorInput(identity=identity), config)
+        command = Command(resume=dict(wake)) if wake is not None else None if resume else SupervisorInput(identity=identity)
+        out = await supervisor.ainvoke(command, config)
         assessment: ReleaseAssessment = out["assessment"]
         usage = tracker.summary()
         # The run's totals and outcome on the root, so runs can be compared and filtered without opening them.
@@ -351,9 +389,22 @@ async def run_supervisor(
         risk: RiskAssessment | None = out.get("risk")
         if risk is not None:
             span.set_attributes({"release_copilot.risk.tier": risk.tier, "release_copilot.risk.decision": risk.decision})
+        change: ChangeResult | None = out.get("change")
+        if change is not None:
+            span.set_attribute("release_copilot.change", change.status)
+            if change.number is not None:
+                span.set_attribute("release_copilot.change.number", change.number)
+        approval: ApprovalResult | None = out.get("approval")
+        interrupts = out.get("__interrupt__") or ()
+        waiting: dict[str, Any] | None = interrupts[0].value if interrupts else None
+        if approval is not None or waiting is not None:
+            span.set_attribute("release_copilot.approval", approval.status if approval is not None else "waiting")
         if usage["total_cost_usd"] is not None:
             span.set_attribute("release_copilot.usage.cost_usd", usage["total_cost_usd"])
-    return SupervisorRun(assessment=assessment, usage=usage, trace_id=trace_id_of(span), document=document, risk=risk)
+    return SupervisorRun(
+        assessment=assessment, usage=usage, trace_id=trace_id_of(span), document=document, risk=risk, change=change,
+        approval=approval, waiting=waiting,
+    )
 
 
 # ---------------------------------------------------------------------------------------------- helpers
@@ -379,7 +430,7 @@ def checkpoint_serializer() -> JsonPlusSerializer:
     allowlist is the safe form. It is built from the state's types, so a new model in the state is covered.
     """
     roots = (ReleaseIdentity, ReleaseEvidence, TaskReport, EvidenceGap, WorkerTask, RejectedFollowUp, ReleaseAssessment,
-             DocumentResult, DocumentContext, DocumentDraft, RiskAssessment)  # the document subgraph's state is checkpointed too
+             DocumentResult, DocumentContext, DocumentDraft, RiskAssessment, ChangeResult, ApprovalResult)  # the document subgraph's state is checkpointed too
     return JsonPlusSerializer(allowed_msgpack_modules=sorted((t.__module__, t.__name__) for t in _model_types(roots)))
 
 

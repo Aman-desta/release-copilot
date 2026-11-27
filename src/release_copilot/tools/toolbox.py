@@ -21,6 +21,7 @@ from release_copilot.integrations import clients
 from release_copilot.integrations.azure import AzureAppServiceClient
 from release_copilot.integrations.github import GitHubClient
 from release_copilot.integrations.jira import JiraClient
+from release_copilot.integrations.notify import Notifier
 from release_copilot.integrations.servicenow import ServiceNowClient
 from release_copilot.integrations.sonar import SonarClient
 from release_copilot.tools.base import Access
@@ -36,6 +37,7 @@ class Toolbox:
     sonar: SonarClient
     azure: AzureAppServiceClient
     servicenow: ServiceNowClient
+    notifiers: list[Notifier] = field(default_factory=list)  # Teams/Slack: not tools, the approval step's cards (A7)
     _built: list[BaseTool] | None = field(default=None, repr=False)
 
     @classmethod
@@ -48,10 +50,11 @@ class Toolbox:
             sonar=clients.sonar_client(s, transport=transport),
             azure=clients.azure_client(s, transport=transport),
             servicenow=clients.servicenow_client(s, transport=transport),
+            notifiers=clients.notifiers(s, transport=transport),
         )
 
     async def aclose(self) -> None:
-        for client in (self.jira, self.github, self.sonar, self.azure, self.servicenow):
+        for client in (self.jira, self.github, self.sonar, self.azure, self.servicenow, *self.notifiers):
             await client.aclose()
 
     async def __aenter__(self) -> "Toolbox":

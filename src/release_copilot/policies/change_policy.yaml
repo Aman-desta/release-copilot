@@ -71,3 +71,16 @@ rules:
     reason: Tickets in scope are not Done
     when: {signal: open_tickets}
     condition: Every ticket in scope is Done, or moved out of the release, before the swap
+
+# --- approvals (A7): who approves a normal change, by tier ------------------------------------------------
+# A low-risk release that proceeds without conditions is a standard change (A6): pre-approved, nobody is asked.
+# Every other change is normal and waits for these groups' managers. support_group = the service's own support
+# group in the CMDB (Payments Engineering: its engineering manager). A security blocker never gets here: a blocked
+# release raises no change request at all (A6), so nobody is asked to approve it.
+approvals:
+  sla_hours: 24       # no decision after this long: one escalation notice, then keep waiting
+  routes:
+    low: [support_group]          # only reached with conditions: someone confirms they hold
+    moderate: [support_group]
+    high: [Change Advisory Board, Application Security]
+    very_high: [Change Advisory Board, Application Security]

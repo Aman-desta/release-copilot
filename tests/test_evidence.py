@@ -36,7 +36,7 @@ SECTION_FIELDS = {
 
 def toolbox(mocks: Mocks, transport=None) -> Toolbox:
     box = Toolbox.from_settings(get_settings(), transport=transport or mocks.transport())
-    for client in (box.jira, box.github, box.sonar, box.azure, box.servicenow):
+    for client in (box.jira, box.github, box.sonar, box.azure, box.servicenow, *box.notifiers):
         clock = FakeClock()
         client._http._sleep, client._http._clock = clock.sleep, clock  # retries without real waiting
     return box
