@@ -110,7 +110,7 @@ async def snow_for(mocks: Mocks, transport: httpx.AsyncBaseTransport | None = No
         yield client
 
 
-# ------------------------------------------------------------------------- ensure_change_request (YOUR PART)
+# ------------------------------------------------------------------------- ensure_change_request 
 
 
 async def test_ensure_creates_the_change_when_none_exists(mock_env):

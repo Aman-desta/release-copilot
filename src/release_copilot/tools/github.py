@@ -168,7 +168,7 @@ async def _alerts(box: "Toolbox", args: AlertsArgs) -> ToolPayload:
     )
 
 
-# ---------------------------------------------------------------------------- github_compare (YOUR PART)
+# ---------------------------------------------------------------------------- github_compare 
 
 
 class CompareArgs(ToolArgs):

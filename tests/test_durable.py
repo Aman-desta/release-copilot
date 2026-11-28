@@ -1,6 +1,6 @@
 """P1: durable execution and the audit trail.
 
-- ``plan_run`` (YOUR PART): what a release does next, from its latest run and that run's checkpoint thread.
+- ``plan_run`` : what a release does next, from its latest run and that run's checkpoint thread.
 - The audit trail: write-ahead rows for every write, arguments hashed, unaudited writes refused during a run.
 - Acceptance: a crash in the middle of a run, then a resume, finishes without repeating completed side effects
   (or completed model calls); every write has an audit row. Time travel lists and replays checkpoints.
@@ -58,7 +58,7 @@ RELEASE = IDENTITY.correlation_id  # payments-api@2.4.0
 NEW = "run-new"
 
 # ======================================================================================================
-# plan_run (YOUR PART)
+# plan_run 
 # ======================================================================================================
 
 

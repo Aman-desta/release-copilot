@@ -96,7 +96,7 @@ def plan_run(
     new_run_id: str,
     max_resumes: int = MAX_RESUMES,
 ) -> RunPlan:
-    """What ``run_release`` should do for ``release`` (YOUR PART). Pure: no I/O, so every case is a unit test.
+    """What ``run_release`` should do for ``release`` . Pure: no I/O, so every case is a unit test.
 
     ``latest`` is the release's latest run (``None``: never run); ``thread`` is that run's checkpoint thread
     (``ThreadState()`` when there is no run). The contract is in tests/test_durable.py (the ``plan_run`` tests).
@@ -334,4 +334,8 @@ def run_outcome(result: SupervisorRun) -> dict[str, Any]:
         outcome |= {"approval": result.approval.status, "escalated": result.approval.escalated}
     elif result.waiting is not None:
         outcome |= {"approval": "waiting", "waiting_on": result.waiting.get("pending", [])}
+    if result.deploy is not None:
+        outcome |= {"deploy": result.deploy.status}
+        if result.deploy.closed is not None:
+            outcome["close_code"] = result.deploy.closed.close_code
     return outcome

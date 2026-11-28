@@ -80,7 +80,7 @@ def _snow_value(value: object) -> str:
 
 async def ensure_change_request(snow: ServiceNowClient, draft: ChangeRequestDraft) -> ChangeOutcome:
     """Make sure ServiceNow has exactly one change request for ``draft.correlation_id``, matching ``draft`` while it
-    is still the copilot's draft (YOUR PART). The contract is in tests/test_change_request.py.
+    is still the copilot's draft . The contract is in tests/test_change_request.py.
 
     1. **Look it up** with ``snow.find_change_by_correlation_id``. Two matches raise ``ConflictError``: let it
        propagate (a person must merge them; picking one hides the duplicate).

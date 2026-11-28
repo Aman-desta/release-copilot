@@ -66,7 +66,7 @@ GATE = "sonar:gate:release/2.4.0"
 
 
 # ======================================================================================================
-# validate_document (YOUR PART): a hand-built context, one rule per test
+# validate_document : a hand-built context, one rule per test
 # ======================================================================================================
 
 CTX = DocumentContext(

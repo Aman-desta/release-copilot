@@ -117,7 +117,7 @@ def everything_exported(spans: list[ReadableSpan]) -> str:
     return "\n".join(parts)
 
 
-# ------------------------------------------------------------------------------ run_attributes (YOUR PART)
+# ------------------------------------------------------------------------------ run_attributes 
 
 
 def attrs(**kw: Any) -> dict[str, Any]:
@@ -165,7 +165,7 @@ def test_run_attributes_returns_a_new_dict_and_reads_its_inputs_only():
     assert parent[RUN_ID] == "r1"
 
 
-# --------------------------------------------------------------------------- sanitize_attributes (YOUR PART)
+# --------------------------------------------------------------------------- sanitize_attributes 
 
 
 def sanitize(attributes, content: str, redact=lambda s: s.replace("secret", "[x]")) -> dict[str, Any]:

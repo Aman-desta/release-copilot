@@ -365,7 +365,7 @@ async def test_a_missing_group_fails_the_step_closed(mock_env):
     assert approval_records(m) == [], "nobody is asked when the route can't be completed"
 
 
-# =================================================================================== wait_for_decision (YOUR PART)
+# =================================================================================== wait_for_decision 
 
 
 async def test_wait_stops_at_an_interrupt_while_nobody_has_decided(mock_env):

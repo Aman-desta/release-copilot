@@ -118,7 +118,7 @@ async def request_approvals(
 
 
 async def wait_for_decision(snow: ServiceNowClient, notifiers: list[Notifier], current: ApprovalResult, now: datetime) -> ApprovalResult:
-    """One pass of the ``approval_wait`` node (YOUR PART). The contract is in tests/test_approvals.py.
+    """One pass of the ``approval_wait`` node . The contract is in tests/test_approvals.py.
 
     ``current`` is the step's state: ``status == "waiting"`` with its ``request`` set. Return the new state with
     ``current.model_copy(update=...)`` (keep the request, the gaps so far, and ``escalated`` unless you set it).

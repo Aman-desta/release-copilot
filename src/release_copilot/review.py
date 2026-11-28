@@ -10,6 +10,7 @@
     uv run python -m release_copilot.review --durable --document --change        # A6: also raise the change request
     uv run python -m release_copilot.review --durable --document --change --approvals   # A7: ask, then wait for approval
     uv run python -m release_copilot.review --wake                               # A7: the SLA timer's wake (a cron runs it)
+    uv run python -m release_copilot.review --durable --document --change --approvals --deploy --scenario failed_deploy  # A8
 
 With the mocks running (``make up``) and the tracing backends (``make obs-up``), it prints the trace id: the same
 trace in Phoenix and Langfuse. ``--scenario`` sends ``X-Mock-Scenario`` with every request (refused in production).
@@ -51,7 +52,8 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--replay", metavar="CHECKPOINT_ID", help="re-run the latest run from this checkpoint (durable)")
     parser.add_argument("--change", action="store_true", help="with --document: raise the ServiceNow change request, link it from Jira (A6)")
     parser.add_argument("--approvals", action="store_true", help="with --change: ask the tier's approvers and wait for them (A7)")
-    parser.add_argument("--wake", action="store_true", help="wake the release's waiting run (the SLA timer): it re-reads the approvals")
+    parser.add_argument("--deploy", action="store_true", help="with --approvals: once approved, swap, watch and roll back on a breach (A8)")
+    parser.add_argument("--wake", action="store_true", help="wake the release's waiting run (the SLA timer): it re-reads the approvals. Add --deploy if the run was started with it")
     args = parser.parse_args()
     if args.change and not args.document:
         parser.error("--change needs --document: the change request's plans come from the release document")
@@ -59,6 +61,8 @@ def _args() -> argparse.Namespace:
         parser.error("--approvals needs --change: the approvers approve the change request")
     if args.approvals and not args.durable:
         parser.error("--approvals needs --durable: a run that waits for people has to be checkpointed")
+    if args.deploy and not args.approvals:
+        parser.error("--deploy needs --approvals: only an approved change is deployed")
     if args.wake:
         args.durable = args.document = args.change = args.approvals = True  # the graph the waiting run was built with
     return args
@@ -116,6 +120,12 @@ async def main() -> None:
     elif (waiting := result.waiting) is not None:
         print(f"waiting for approval of {waiting['change']}: {', '.join(waiting['pending'])} (due {waiting['due_at']})")
         print("  the process can exit: an approval in ServiceNow wakes the run (webhook), or --wake")
+    if (deploy := result.deploy) is not None:
+        print(f"deploy: {deploy.status}: {deploy.reason}")
+        for check in deploy.checks if deploy.status in ("breached", "rolled_back", "rollback_failed", "unverified") else ():
+            print(f"  {check.at:%H:%M:%S} {check.verdict}: {'; '.join(check.reasons) or 'ok'}")
+        for gap in deploy.gaps:
+            print(f"  gap {gap.error_type}: {gap.message}")
     print(f"usage: {result.usage['total_tokens']} tokens, ${result.usage['total_cost_usd']}")
     if result.trace_id is None:
         print("tracing is off (RELEASE_COPILOT_TRACING__ENABLED=true to turn it on)")
@@ -132,7 +142,7 @@ async def _durable(args: argparse.Namespace, settings: Settings, identity: Relea
     async with open_persistence(settings) as p, Toolbox.from_settings(settings) as box:
         graph = build_supervisor(
             box, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy(),
-            change_requests=args.change, approvals=args.approvals,
+            change_requests=args.change, approvals=args.approvals, deployments=args.deploy,
         )
         if args.history:
             latest = await p.runs.latest(identity.correlation_id)

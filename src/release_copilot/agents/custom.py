@@ -80,7 +80,7 @@ async def execute_tool_calls(
     run_id: str | None,
     config: RunnableConfig | None = None,
 ) -> ToolBatch:
-    """Run the tool calls in ``ai`` within the remaining tool-call budget (YOUR PART). The node that calls this is
+    """Run the tool calls in ``ai`` within the remaining tool-call budget . The node that calls this is
     ``_tools_node`` below; the contract is in tests/test_agents.py (the ``execute_tool_calls`` tests).
 
     - The first ``remaining`` calls count against the budget and run **concurrently** (``asyncio.TaskGroup``, so a

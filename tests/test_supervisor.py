@@ -100,7 +100,7 @@ def brief_of(model: FakeChatModel, call: int) -> str:
     return next(m.content for m in model.calls[call] if isinstance(m, HumanMessage))
 
 
-# ------------------------------------------------------------------------------------- the policy (YOUR PART)
+# ------------------------------------------------------------------------------------- the policy 
 
 
 def evidence_with(*gaps: EvidenceGap) -> ReleaseEvidence:
@@ -167,7 +167,7 @@ def test_assess_coverage_uses_the_policy_it_is_given():
     assert policy.assess_coverage(evidence_with(gap("quality.gate", source="sonar")), ALL_COMPLETE, lenient).status == "partial"
 
 
-# --------------------------------------------------------------------------------- follow-ups (YOUR PART)
+# --------------------------------------------------------------------------------- follow-ups 
 
 
 KNOWN = {"gh:alert:dep:7", "gh:commit:1c63f6d", "azure:slot:production", "jira:PAY-104"}

@@ -762,6 +762,62 @@ interrupt in the same pass would be sent again on every wake, because the flag s
 when the node returns. Making the side effect its own finished pass checkpoints the flag before the wait. The
 general rule: a side effect in a node that may interrupt must be idempotent, or be in a step that completes first.
 
+### D56. The rollback plan is made, checked and recorded before anything is deployed (A8)
+
+**What.** `deploy_prepare` builds the rollback plan in code (`deploy/plan.py`): swap back to what production runs
+*now*, each migration in the diff classified by the policy's `additive_migration` pattern (additive stays in place,
+anything else is a manual step, and an unknown diff is a manual check), the verification query, and this service's
+past unsuccessful changes. A **reflection** pass (`reflect_plan`) then reads the *rendered* plan against the
+evidence: the previous release, every migration file, a manual step for each non-additive one, the health query.
+An issue blocks the deployment. The plan is written to the change request's backout plan as the change moves to
+Implement, before the swap.
+
+**Why.** The rollback is pre-approved, so what the CAB approved must be on the change before it is used. The check
+reads the text people read, not the builder's data, so it stays useful when the plan is edited or written by a
+model: *did it mention the PAY-102 migration?* is a question code answers exactly. A migration name the policy
+can't classify fails closed, like every other unknown (D43).
+
+**Alternatives.** A model writes the plan and a second model critiques it: two opinions, neither checkable, for a
+document whose facts are all known. Reflection as a validator is the same idea as A4's citation check (D39).
+
+### D57. Health is judged by code against the policy's SLO, and unknown is not healthy (A8)
+
+**What.** After the swap, `deploy_watch` checks production right away and then every `poll_seconds` for
+`watch_minutes`. Each check (`assess_health`) uses only the metric buckets that end after the swap, and compares
+the error rate (Http5xx / Requests) and the mean response time with the SLO: an absolute ceiling, and a ratio to the
+pre-swap baseline read in `deploy_prepare`. Too little traffic, or a missing metric, is `unknown`; a breach beats
+an unknown. `breaches_to_rollback` consecutive breaches end the watch early with a rollback. A watch that ends
+`unknown` is `unverified`: nothing is decided automatically, the change stays in Implement, and a card asks a
+person.
+
+**Why.** A rollback is a production action taken without a person, so the trigger must be deterministic, stated in
+the policy the CAB approved, and replayable from the recorded checks. Two consecutive breaches filter a single bad
+minute. Unknown is neither: rolling back a good release because monitoring is down is as wrong as declaring a
+release healthy because nothing was measured.
+
+### D58. The swap and the swap back are the same idempotent call, each in its own node (A8)
+
+**What.** `azure.swap(release=X)` means "ensure production runs X" (T3): it reads both slots first, returns
+`AlreadyInPlace` without a POST, and reports an accepted swap whose result it can't see as an unknown outcome. The
+deploy subgraph has one node per side effect (prepare, swap, watch, rollback, close), each checkpointed before the
+next. An unknown swap outcome stops the step for a person. The swaps carry the change number as their audit
+`approval_ref`.
+
+**Why.** A swap is a toggle: sending it twice swaps back. Making it ensure-state and giving it its own node means a
+crash during the watch re-runs the watch only, and even a re-run of the swap can't undo itself. An unknown outcome
+is never retried blindly (D13's rule for writes).
+
+### D59. The change request is closed with what happened, and only once (A8)
+
+**What.** `deploy_close` closes the change `successful` (the watch passed) or `unsuccessful` (rolled back, or the
+swap failed), with notes: the release, the swap operations, the breach, the migrations left in place and any manual
+follow-up. It reads the change first and doesn't write a change already closed with the same code. `unknown`,
+`unverified` and `rollback_failed` leave the change open (Implement) for a person. A standard change is
+pre-approved (its template was), so it deploys without approvers.
+
+**Why.** The change request is the system of record the auditors read; its close code is what change-failure-rate
+reports count. Closing it is a fact about the outcome, so it happens only when there is one.
+
 ---
 
 ## 5. Known limitations and follow-ups
@@ -801,11 +857,18 @@ general rule: a side effect in a node that may interrupt must be idempotent, or 
 | A change edited by a person while still New is overwritten field by field on the next run | It is the copilot's draft until approval is requested | Lock fields a person edited (compare with the audit trail's hash), if teams edit drafts |
 | `run_release` is called from the CLI only | The API (S1) and the event trigger (S2) don't exist yet | S1/S2 call `run_release`; A7's webhook already resumes waiting runs (`wake_release`, D54) |
 | The webhook has no authentication | A callback can't decide anything (D54); the worst it does is cost a read | S1/G2: a shared secret or mTLS from ServiceNow, and a rate limit per release |
-| The webhook runs the resumed graph inside the HTTP request | After the approval only A8 runs, and ServiceNow's timeout is generous | S2: put the wake on a queue (Service Bus) and answer 202 |
+| The webhook runs the resumed graph inside the HTTP request, and with `--deploy` that includes the whole health watch (30 minutes) | Demos use a short policy; ServiceNow retries a timed-out callback, and a retry finds the run busy (409) | S2: put the wake on a queue (Service Bus) and answer 202; the watch then runs in a worker |
 | Nothing schedules the SLA wake yet: `review --wake` has to be run by a cron | The escalation logic is in the graph and tested; only the trigger is missing | S2: a scheduled message per waiting run, due at `due_at` |
 | The SLA counts from when this run asked; a re-run of the release restarts the clock | Re-runs of a waiting release are rare (`run_release` answers `wait`) | Use the earliest approval record's creation time |
 | After a rejection, a re-run ends rejected again (the records still say so) | Rejection is a person's decision; the copilot shouldn't re-ask on its own | A new version, or a person resets the approvals; a "re-request" command later |
 | Approvers are resolved when the run asks; a manager who changes later isn't followed | ServiceNow's own delegation covers absences | Re-resolve on escalation, if teams need it |
+| The SLO compares the *mean* response time, not a p95 | App Service metrics have no percentiles; the mean still catches the mock's (and most) regressions | Application Insights `requests/duration` percentiles, a `p95` signal in `assess_health` |
+| The watch runs in one process; a crash re-runs it from the start (its checks aren't kept) | The swap is checkpointed and idempotent, so a crash never swaps twice (D58) | Persist each check, or make each poll a scheduled wake like the SLA (D55) |
+| Past incidents come from ServiceNow's change history only | That's where unsuccessful changes are recorded | P2: long-term memory of incidents and their fixes |
+| Feature flags aren't in the evidence, so the plan says there is no kill switch | The mock world has none | A flags source (LaunchDarkly, App Configuration) as evidence, and kill switches in the plan |
+| Additive vs destructive migrations are classified by name (`Add…`, `Create…`) | Fails closed: any other name is a manual step | Read the migration's operations (EF Core `Up()`), or have the team mark them |
+| A re-run after a crash between the swap and its checkpoint finds production already on the release and blocks | Fails closed; the resumed run (same thread) handles it, since the swap is idempotent | Recognise "production runs this build, staging runs the previous one" as a deployed state |
+| Health is checked on production only; the rollback isn't followed by a second watch | The swap back puts the previous, known-good release back | A short watch after the rollback, with its own card |
 
 ## 6. Glossary
 

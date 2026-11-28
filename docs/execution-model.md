@@ -38,7 +38,7 @@ flowchart TB
 
     out["ReleaseAssessment<br/>evidence · findings · coverage · gaps"]
     doc["Release document (A4)<br/>validated citations · versioned in Postgres<br/>draft GitHub release"]
-    next["risk (A5) → change request (A6) → approval (A7, waits for people)<br/><i>planned:</i> deploy / rollback (A8)"]
+    next["risk (A5) → change request (A6) → approval (A7, waits for people)<br/>→ deploy, watch, roll back (A8)"]
 
     trigger --> run --> SUP
     collect -- "deterministic fetch,<br/>no model" --> http
@@ -473,7 +473,7 @@ rationale text and its tier *opinion* (`model_tier`, recorded, never used).
 flowchart LR
     A5["A5 risk<br/>tier and decision"] --> A6["A6 change request<br/>idempotent (correlation_id)"]
     A6 --> A7["A7 approval by risk tier<br/>interrupt() + Postgres checkpointer<br/>resume on webhook"]
-    A7 --> A8["A8 slot swap, health watch,<br/>rollback (planned)"]
+    A7 --> A8["A8 slot swap, health watch,<br/>automatic rollback"]
 ```
 
 ---
@@ -647,6 +647,55 @@ Anything before the `interrupt()` call runs again, so the escalation is its own 
 
 ---
 
+## 11f. Deployment, health watch and rollback (A8)
+
+**Code:** `deploy/plan.py`, `deploy/health.py`, `deploy/flow.py`, `deploy/notices.py`. **Why:** design doc D56–D59.
+
+The `deploy` node is a subgraph after `approval`, added with `build_supervisor(..., deployments=True)`. It only
+deploys an approved change (or a standard one); a run that waits for its approvers never gets here until a wake.
+
+```mermaid
+flowchart TD
+    P["deploy_prepare:<br/>approved? change open?<br/>staging runs a build of the version?<br/>baseline health (production)<br/>rollback plan + reflection"] -- "plan incomplete,<br/>wrong build" --> B["blocked (nothing changed)"]
+    P -- "ready: plan in the change,<br/>change in Implement" --> S["deploy_swap:<br/>ensure production runs the release"]
+    S -- "Azure: Failed" --> C
+    S -- "outcome unknown" --> U["unknown: card, a person checks"]
+    S -- "swapped" --> W["deploy_watch:<br/>assess_health now, then every poll"]
+    W -- "2 breaches in a row" --> R["deploy_rollback:<br/>ensure production runs the previous release<br/>card"]
+    W -- "window over, healthy" --> C["deploy_close:<br/>successful / unsuccessful + notes"]
+    W -- "no usable metrics" --> V["unverified: card, change stays in Implement"]
+    R -- "rolled back" --> C
+    R -- "swap back failed" --> F["rollback_failed: urgent card"]
+```
+
+**failed_deploy, end to end.** Staging looks fine at low traffic; production degrades once 2.4.0-rc.1 takes the load.
+
+```mermaid
+sequenceDiagram
+    participant G as deploy subgraph
+    participant AZ as Azure (App Service + Monitor)
+    participant SN as ServiceNow
+    participant T as Teams
+    G->>AZ: slots + 30 min of production metrics (baseline)
+    G->>SN: backout plan, state Implement
+    G->>AZ: swap staging into production (2.4.0-rc.1)
+    G->>AZ: metrics since the swap
+    Note over G: Http5xx 12%: breached (1)
+    G->>AZ: metrics, a minute later
+    Note over G: breached (2): roll back
+    G->>AZ: swap back (2.3.1)
+    G->>T: Rolled back
+    G->>SN: Closed, unsuccessful, notes
+```
+
+**Why each step is a node.** A swap is a toggle. Each node's result is checkpointed before the next starts, and
+the swap is "ensure production runs X", so a crash during the watch re-runs the watch, never the swap.
+
+**Why unknown isn't healthy (or unhealthy).** A check with too little traffic or a missing metric says `unknown`.
+The step then neither closes the change successful nor rolls back on a guess: it asks a person.
+
+---
+
 ## 12. Cheat sheet: one run in nine lines
 
 1. The caller passes a `ReleaseIdentity` and a `run_id`; the config carries the run's identity, budget and callbacks.
@@ -656,5 +705,5 @@ Anything before the `interrupt()` call runs again, so the escalation is its own 
 5. The `reports` reducer merges them, and `review` runs once.
 6. Only when a finding is severe does a model propose follow-ups; **code** accepts at most two, about collected evidence.
 7. `finalize` verifies citations, sorts findings, and applies the **policy** to the gaps to get the coverage.
-8. With a change policy, the **risk** step decides tier and decision by rules, then a model explains it (checked). With a document store, the **document** step writes, validates every citation, revises once, stores and publishes the draft.
+8. With a change policy, the **risk** step decides tier and decision by rules, then a model explains it (checked). With a document store, the **document** step writes, validates every citation, revises once, stores and publishes the draft. Then the change request, the approval (which may wait for days), and the **deployment**: plan, swap, watch, roll back on a breach, close the change.
 9. Everything that went wrong is a gap with a reason; only bugs raise.

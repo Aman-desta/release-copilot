@@ -65,7 +65,7 @@ class ValidationReport(BaseModel):
 
 
 def validate_document(draft: DocumentDraft, ctx: DocumentContext) -> ValidationReport:
-    """Check a draft against the run's facts and evidence (YOUR PART). The contract is in tests/test_documents.py
+    """Check a draft against the run's facts and evidence . The contract is in tests/test_documents.py
     (the ``validate_document`` tests). Use the helpers in ``documents/claims.py``; don't write new regexes.
 
     For every section, in template order (``SECTION_KEYS``):

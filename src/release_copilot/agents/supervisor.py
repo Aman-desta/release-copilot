@@ -18,11 +18,14 @@
 - **change** (A6) and **approval** (A7, a subgraph: ``approvals/flow.py``): raise the change request, ask the
   tier's approvers, and wait for them with ``interrupt()``. A waiting run's invocation returns; a wake
   (``durable.wake_release``) resumes the thread.
+- **deploy** (A8, a subgraph: ``deploy/flow.py``): once approved, the rollback plan, the slot swap, the health
+  watch, an automatic rollback on a breach, and the change request closed with what happened.
 
 Budgets: each worker has its own (A2); the run has a global token and cost budget (``budget.BudgetGuard``), and a
 ``recursion_limit`` per graph. Running out is a gap, never a crash.
 """
 
+import asyncio
 import operator
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -85,6 +88,8 @@ from release_copilot.agents.workers import WORKERS, WorkerSpec
 from release_copilot.approvals.flow import Clock, build_approval_graph, utc_now
 from release_copilot.approvals.model import ApprovalResult
 from release_copilot.changes.flow import ChangeResult, raise_change_request
+from release_copilot.deploy.flow import Sleep, build_deploy_graph
+from release_copilot.deploy.model import DeployResult
 from release_copilot.documents.facts import DocumentContext
 from release_copilot.documents.graph import DocumentResult, build_document_graph
 from release_copilot.documents.store import DocumentStore
@@ -130,6 +135,7 @@ class SupervisorOutput(TypedDict):
     risk: NotRequired[RiskAssessment]  # only when the supervisor was built with a change policy (A5)
     change: NotRequired[ChangeResult]  # only when built with change_requests=True (A6)
     approval: NotRequired[ApprovalResult]  # only when built with approvals=True (A7), once the step has finished
+    deploy: NotRequired[DeployResult]  # only when built with deployments=True (A8), once the step has finished
 
 
 class SupervisorState(TypedDict):
@@ -148,6 +154,7 @@ class SupervisorState(TypedDict):
     risk: RiskAssessment
     change: ChangeResult
     approval: ApprovalResult
+    deploy: DeployResult
 
 
 class WorkerJob(TypedDict):
@@ -188,11 +195,15 @@ def build_supervisor(
     change_requests: bool = False,
     approvals: bool = False,
     clock: Clock = utc_now,
+    deployments: bool = False,
+    sleep: Sleep = asyncio.sleep,
 ) -> CompiledStateGraph:
     if change_requests and (change_policy is None or documents is None):
         raise ValueError("change_requests needs a change_policy (the risk) and a document store (the plans)")
     if approvals and not change_requests:
         raise ValueError("approvals needs change_requests: the approvers approve the change request")
+    if deployments and not approvals:
+        raise ValueError("deployments needs approvals: only an approved change is deployed")
     planner = models("supervisor").with_structured_output(FollowUpPlan, include_raw=True)
 
     def known_ids(state: SupervisorState) -> set[str]:
@@ -320,6 +331,11 @@ def build_supervisor(
         # A subgraph that may interrupt(): the run stops there until a wake resumes the thread (A7).
         graph.add_node("approval", build_approval_graph(box, change_policy.approvals, clock=clock))
         tail.append("approval")
+    if deployments:
+        assert change_policy is not None
+        # After an approval (or a standard change): plan, swap, watch, roll back on a breach, close (A8).
+        graph.add_node("deploy", build_deploy_graph(box, change_policy.deployment, clock=clock, sleep=sleep))
+        tail.append("deploy")
     for a, b in zip(tail, [*tail[1:], END], strict=True):
         graph.add_edge(a, b)
     return graph.compile(name="supervisor", checkpointer=checkpointer)
@@ -335,6 +351,7 @@ class SupervisorRun:
     change: ChangeResult | None = None  # A6: when the supervisor was built with change_requests=True
     approval: ApprovalResult | None = None  # A7: once the approval step finished (None while it waits)
     waiting: dict[str, Any] | None = None  # A7: what the run waits for (the interrupt's payload), when it stopped to wait
+    deploy: DeployResult | None = None  # A8: when built with deployments=True and the run got past the approval
 
 
 async def run_supervisor(
@@ -399,11 +416,14 @@ async def run_supervisor(
         waiting: dict[str, Any] | None = interrupts[0].value if interrupts else None
         if approval is not None or waiting is not None:
             span.set_attribute("release_copilot.approval", approval.status if approval is not None else "waiting")
+        deploy: DeployResult | None = out.get("deploy")
+        if deploy is not None:
+            span.set_attribute("release_copilot.deploy", deploy.status)
         if usage["total_cost_usd"] is not None:
             span.set_attribute("release_copilot.usage.cost_usd", usage["total_cost_usd"])
     return SupervisorRun(
         assessment=assessment, usage=usage, trace_id=trace_id_of(span), document=document, risk=risk, change=change,
-        approval=approval, waiting=waiting,
+        approval=approval, waiting=waiting, deploy=deploy,
     )
 
 
@@ -430,7 +450,7 @@ def checkpoint_serializer() -> JsonPlusSerializer:
     allowlist is the safe form. It is built from the state's types, so a new model in the state is covered.
     """
     roots = (ReleaseIdentity, ReleaseEvidence, TaskReport, EvidenceGap, WorkerTask, RejectedFollowUp, ReleaseAssessment,
-             DocumentResult, DocumentContext, DocumentDraft, RiskAssessment, ChangeResult, ApprovalResult)  # the document subgraph's state is checkpointed too
+             DocumentResult, DocumentContext, DocumentDraft, RiskAssessment, ChangeResult, ApprovalResult, DeployResult)  # the document subgraph's state is checkpointed too
     return JsonPlusSerializer(allowed_msgpack_modules=sorted((t.__module__, t.__name__) for t in _model_types(roots)))
 
 

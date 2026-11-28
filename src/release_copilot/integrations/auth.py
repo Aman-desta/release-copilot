@@ -2,7 +2,7 @@
 
 - ``basic_auth``: Jira (email + API token), ServiceNow (integration user)
 - ``BearerToken``: GitHub PAT, SonarQube token: a static token
-- ``OAuth2ClientCredentials``: Entra ID / Azure ARM: a token from the token endpoint, cached and refreshed (YOUR PART)
+- ``OAuth2ClientCredentials``: Entra ID / Azure ARM: a token from the token endpoint, cached and refreshed 
 """
 
 import asyncio

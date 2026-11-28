@@ -254,7 +254,7 @@ async def test_a_sonar_outage_is_a_recorded_gap_not_a_failed_run(mock_env, imple
     assert {a.tool for a in report.artifacts if a.ok} == {"github_check_runs", "github_security_alerts"}
 
 
-# ----------------------------------------------------------------------------- tool_gaps (your part)
+# ----------------------------------------------------------------------------- tool_gaps 
 
 
 def _ai(*calls: tuple[str, str, dict]) -> AIMessage:
@@ -307,7 +307,7 @@ def test_tool_gaps_ignores_calls_that_never_reached_a_tool():
     assert tool_gaps("deploy", [_ai(("a", "azure_slots", {})), refused]) == []
 
 
-# ----------------------------------------------------------------------- execute_tool_calls (your part)
+# ----------------------------------------------------------------------- execute_tool_calls 
 
 
 class _Args(ToolArgs):

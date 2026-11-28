@@ -84,3 +84,15 @@ approvals:
     moderate: [support_group]
     high: [Change Advisory Board, Application Security]
     very_high: [Change Advisory Board, Application Security]
+
+deployment:
+  baseline_minutes: 30   # production health before the swap: what "within 20% of the baseline" compares with
+  watch_minutes: 30      # production is watched this long after the swap (the change request's test plan)
+  poll_seconds: 60
+  breaches_to_rollback: 2  # consecutive breached checks: one bad minute is noise, two is the release
+  slo:
+    max_error_rate: 0.01           # Http5xx under 1% of requests
+    max_response_time_ratio: 1.2   # mean response time within 20% of the baseline
+    max_response_time_seconds: 1.0 # and never above 1s, even without a baseline
+    min_requests: 100              # fewer requests than this: the error rate is unknown, not 0
+  additive_migration: '^\d*_?(Add|Create)[A-Z]'  # left in place on rollback; any other migration is a manual step

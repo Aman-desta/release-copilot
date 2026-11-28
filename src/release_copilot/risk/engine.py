@@ -13,7 +13,7 @@ from release_copilot.risk.signals import RiskSignals
 
 
 def evaluate_policy(signals: RiskSignals, policy: ChangePolicy) -> RiskAssessment:
-    """Apply every rule of ``policy`` to ``signals`` (YOUR PART). The contract is in tests/test_risk.py (the
+    """Apply every rule of ``policy`` to ``signals`` . The contract is in tests/test_risk.py (the
     ``evaluate_policy`` tests and the property tests).
 
     For each rule, in policy order, with ``signal = signals.get(rule.when.signal)``:

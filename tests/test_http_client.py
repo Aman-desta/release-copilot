@@ -1,4 +1,4 @@
-"""T1 acceptance: ServiceClient against the mocks, with fault injection. Needs RetryPolicy (your part)."""
+"""T1 acceptance: ServiceClient against the mocks, with fault injection. Needs RetryPolicy ."""
 
 import logging
 

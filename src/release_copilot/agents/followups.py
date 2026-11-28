@@ -82,7 +82,7 @@ def accept_follow_ups(
     round: int,
     limit: int = MAX_FOLLOW_UPS,
 ) -> FollowUpDecision:
-    """Decide which of the model's proposed follow-ups run (YOUR PART). The contract is in tests/test_supervisor.py
+    """Decide which of the model's proposed follow-ups run . The contract is in tests/test_supervisor.py
     (the ``accept_follow_ups`` tests).
 
     Check each request in the plan's order; the first rule it breaks is its reason:

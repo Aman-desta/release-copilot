@@ -109,7 +109,7 @@ def run_attributes(
     agents: Mapping[str, str],
     tools: Collection[str],
 ) -> dict[str, AttributeValue]:
-    """The attributes to add to a span as it starts (YOUR PART). The contract is in tests/test_tracing.py (the
+    """The attributes to add to a span as it starts . The contract is in tests/test_tracing.py (the
     ``run_attributes`` tests); ``RunAttributeProcessor.on_start`` calls this for every span.
 
     - ``parent`` is the parent span's attributes, or None for a span without a (local) parent. Copy every
@@ -137,7 +137,7 @@ def sanitize_attributes(
     content: ContentMode,
     redact: Redactor,
 ) -> dict[str, Any]:
-    """The attributes as they may leave the process (YOUR PART). The contract is in tests/test_tracing.py (the
+    """The attributes as they may leave the process . The contract is in tests/test_tracing.py (the
     ``sanitize_attributes`` tests); ``SanitizingExporter`` calls this for every span and every span event.
 
     - Keys that aren't content (``is_content_key``) are returned unchanged.

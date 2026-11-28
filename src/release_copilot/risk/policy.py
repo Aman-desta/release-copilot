@@ -14,6 +14,11 @@ release: ``ignore`` is allowed only on rules that add points or a condition.
 long they have before an escalation. ``support_group`` names the service's own support group (its engineering
 manager); any other name is a ServiceNow group. A low-risk release that proceeds without conditions is a standard
 change (A6) and needs nobody; a ``normal`` change always needs someone, so the tiers above low can't be empty.
+
+**How a deployment is judged** is policy too (``deployment``, A8): how long production is watched after the swap,
+the health thresholds (the SLO) that trigger an automatic rollback, and which migrations are safe to leave in place
+when the code is rolled back. The CAB approves these numbers once, with the policy; a rollback inside them needs
+no new approval.
 """
 
 import hashlib
@@ -132,12 +137,50 @@ class ApprovalPolicy(_Frozen):
         return self.routes[tier]
 
 
+class HealthSLO(_Frozen):
+    """When production counts as unhealthy after a swap (A8). The change request's test plan states the same."""
+
+    max_error_rate: float = Field(default=0.01, gt=0, lt=1, description="Http5xx / Requests since the swap.")
+    max_response_time_ratio: float = Field(default=1.2, gt=1, description="Mean response time vs the pre-swap baseline.")
+    max_response_time_seconds: float = Field(default=1.0, gt=0, description="A ceiling that holds even without a baseline.")
+    min_requests: int = Field(default=100, ge=1, description="Fewer requests since the swap: the error rate is unknown, not 0.")
+
+
+class DeployPolicy(_Frozen):
+    """How a release is deployed and watched (A8)."""
+
+    baseline_minutes: int = Field(default=30, ge=5, description="Production health before the swap: the comparison.")
+    watch_minutes: int = Field(default=30, gt=0, description="How long production is watched after the swap.")
+    poll_seconds: int = Field(default=60, gt=0, description="Time between two health checks.")
+    breaches_to_rollback: int = Field(default=2, ge=1, description="Consecutive breached checks that trigger the rollback.")
+    slo: HealthSLO = Field(default_factory=HealthSLO)
+    # A migration whose name says it only adds (EF Core: 20261005120000_AddIdempotencyKey) stays in place when the
+    # code is rolled back: the old code ignores a new column. Any other name is a manual step (fail closed).
+    additive_migration: str = r"^\d*_?(Add|Create)[A-Z]"
+
+    @model_validator(mode="after")
+    def _check(self) -> "DeployPolicy":
+        try:
+            re.compile(self.additive_migration)
+        except re.error as exc:
+            raise ValueError(f"additive_migration is not a valid regular expression: {exc}") from None
+        if self.poll_seconds > self.watch_minutes * 60:
+            raise ValueError("poll_seconds is longer than the watch: production would be checked once at most")
+        return self
+
+    @property
+    def polls(self) -> int:
+        """Health checks in the watch window: one right after the swap, then one every ``poll_seconds``."""
+        return max(1, (self.watch_minutes * 60) // self.poll_seconds)
+
+
 class ChangePolicy(_Frozen):
     version: str
     block_min_tier: Tier = "high"  # a blocked release is at least this risky
     score_tiers: dict[Tier, int]  # the lowest score for each tier above "low"
     rules: tuple[Rule, ...]
     approvals: ApprovalPolicy = Field(default_factory=ApprovalPolicy)
+    deployment: DeployPolicy = Field(default_factory=DeployPolicy)
 
     @model_validator(mode="after")
     def _check(self) -> "ChangePolicy":

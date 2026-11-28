@@ -79,7 +79,7 @@ def create_app(wake: Waker) -> FastAPI:
     return app
 
 
-async def serve(host: str, port: int) -> None:  # pragma: no cover - needs Postgres and a port
+async def serve(host: str, port: int, *, deploy: bool = False) -> None:  # pragma: no cover - needs Postgres and a port
     import functools
 
     import uvicorn
@@ -94,7 +94,7 @@ async def serve(host: str, port: int) -> None:  # pragma: no cover - needs Postg
     settings = get_settings()
     async with open_persistence(settings) as p, Toolbox.from_settings(settings) as box:
         graph = build_supervisor(
-            box, checkpointer=p.checkpointer, documents=p.documents, change_policy=load_policy(), change_requests=True, approvals=True,
+            box, checkpointer=p.checkpointer, documents=p.documents, change_policy=load_policy(), change_requests=True, approvals=True, deployments=deploy,
         )
         waker = functools.partial(_wake, functools.partial(wake_release, graph, runs=p.runs, audit=p.audit))
         await uvicorn.Server(uvicorn.Config(create_app(waker), host=host, port=port)).serve()
@@ -108,5 +108,6 @@ if __name__ == "__main__":  # pragma: no cover
     parser = argparse.ArgumentParser(prog="python -m release_copilot.approvals.webhook")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8200)
+    parser.add_argument("--deploy", action="store_true", help="an approved run goes on to deploy (A8): the graph the runs were started with")
     args = parser.parse_args()
-    asyncio.run(serve(args.host, args.port))
+    asyncio.run(serve(args.host, args.port, deploy=args.deploy))

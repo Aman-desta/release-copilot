@@ -39,6 +39,8 @@ def toolbox(mocks: Mocks, transport=None) -> Toolbox:
     for client in (box.jira, box.github, box.sonar, box.azure, box.servicenow, *box.notifiers):
         clock = FakeClock()
         client._http._sleep, client._http._clock = clock.sleep, clock  # retries without real waiting
+    swaps = FakeClock()
+    box.azure._sleep, box.azure._clock = swaps.sleep, swaps  # a swap's operation polls, too (A8)
     return box
 
 

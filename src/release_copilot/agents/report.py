@@ -16,7 +16,7 @@ from release_copilot.tools.base import ToolArtifact
 
 
 def tool_gaps(worker: str, messages: Sequence[AnyMessage]) -> list[EvidenceGap]:
-    """The evidence a worker's tools failed to return, as gaps (YOUR PART).
+    """The evidence a worker's tools failed to return, as gaps .
 
     - Only tool messages that carry a ``ToolArtifact`` count: they reached a tool. A refused call (budget, unknown
       tool, invalid arguments) has no artifact and is not a gap here.

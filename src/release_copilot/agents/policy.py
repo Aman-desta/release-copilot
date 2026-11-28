@@ -96,7 +96,7 @@ def assess_coverage(
     workers: Mapping[str, WorkerStatus | None],
     policy: EvidencePolicy = DEFAULT_POLICY,
 ) -> Coverage:
-    """Apply the policy to the run's evidence gaps and worker outcomes (YOUR PART). The contract is in
+    """Apply the policy to the run's evidence gaps and worker outcomes . The contract is in
     tests/test_supervisor.py (the ``assess_coverage`` tests).
 
     - The evidence gaps (``evidence.gaps``) decide which sections are missing. A section with *any* gap is missing,
