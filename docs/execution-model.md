@@ -38,7 +38,7 @@ flowchart TB
 
     out["ReleaseAssessment<br/>evidence · findings · coverage · gaps"]
     doc["Release document (A4)<br/>validated citations · versioned in Postgres<br/>draft GitHub release"]
-    next["risk (A5) → change request (A6) → approval (A7, waits for people)<br/>→ deploy, watch, roll back (A8)"]
+    next["recall lessons (P2) → risk (A5) → change request (A6) → approval (A7, waits for people)<br/>→ deploy, watch, roll back (A8) → learn (P2)"]
 
     trigger --> run --> SUP
     collect -- "deterministic fetch,<br/>no model" --> http
@@ -694,6 +694,35 @@ the swap is "ensure production runs X", so a crash during the watch re-runs the 
 **Why unknown isn't healthy (or unhealthy).** A check with too little traffic or a missing metric says `unknown`.
 The step then neither closes the change successful nor rolls back on a guess: it asks a person.
 
+## 11g. Memory: what the last releases taught (P2)
+
+**Code:** `memory/model.py`, `memory/store.py`, `memory/learn.py`, `agents/context.py`. **Why:** design doc D60–D63.
+
+With `build_supervisor(..., memory=store)` two steps join the run: `recall` right after `finalize`, and `learn`
+at the very end (with deployments). The store is a LangGraph `BaseStore`: `AsyncPostgresStore` with a pgvector
+index in production (the same pool as the checkpointer), `InMemoryStore` in tests.
+
+```mermaid
+flowchart LR
+    F["finalize"] --> RC["recall:<br/>top-k lessons for this release<br/>(checkpointed)"]
+    RC --> RK["risk:<br/>rules decide, rationale cites memory ids"]
+    RK --> MORE["document, change, approval"]
+    MORE --> D["deploy:<br/>plan cites memory ids,<br/>reflection checks it"]
+    D --> L["learn:<br/>closed unsuccessful? one lesson<br/>(dedup by meaning)"]
+    BS["bootstrap (CLI):<br/>historical failed changes"] --> STORE[("store<br/>service/payments-api/lessons")]
+    L --> STORE
+    STORE --> RC
+```
+
+**The acceptance path.** `bootstrap` reads CHG0030012 (2.3.0, rolled back after an EF migration lock), a model
+drafts "run index migrations online before the swap", code redacts it, stores it under a stable key and records
+CHG0030012 in the ledger. The 2.4.0 run's `recall` finds it (the release has a migration), the risk rationale and
+the rollback plan cite `[memory:<key>]`, and a second bootstrap skips CHG0030012 without a model call.
+
+**Short-term memory** lives inside each custom worker: before every model call, `compact_messages` keeps the
+system prompt, the task and the latest whole tool turns that fit the worker's `context_tokens`, and replaces the
+rest with a one-line note of the calls made. The worker's state still has every message.
+
 ---
 
 ## 12. Cheat sheet: one run in nine lines
@@ -705,5 +734,5 @@ The step then neither closes the change successful nor rolls back on a guess: it
 5. The `reports` reducer merges them, and `review` runs once.
 6. Only when a finding is severe does a model propose follow-ups; **code** accepts at most two, about collected evidence.
 7. `finalize` verifies citations, sorts findings, and applies the **policy** to the gaps to get the coverage.
-8. With a change policy, the **risk** step decides tier and decision by rules, then a model explains it (checked). With a document store, the **document** step writes, validates every citation, revises once, stores and publishes the draft. Then the change request, the approval (which may wait for days), and the **deployment**: plan, swap, watch, roll back on a breach, close the change.
+8. With a change policy, the **risk** step decides tier and decision by rules, then a model explains it (checked). With a document store, the **document** step writes, validates every citation, revises once, stores and publishes the draft. Then the change request, the approval (which may wait for days), and the **deployment**: plan, swap, watch, roll back on a breach, close the change. With memory, lessons from past releases are recalled before the risk step and cited by the rationale and the plan, and a failed deployment becomes a new lesson.
 9. Everything that went wrong is a gap with a reason; only bugs raise.

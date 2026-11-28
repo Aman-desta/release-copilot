@@ -818,6 +818,57 @@ pre-approved (its template was), so it deploys without approvers.
 **Why.** The change request is the system of record the auditors read; its close code is what change-failure-rate
 reports count. Closing it is a fact about the outcome, so it happens only when there is one.
 
+### D60. Lessons come from failed changes, and code owns their provenance (P2)
+
+**What.** The memory writer (`memory/learn.py`) turns a closed, `unsuccessful` change request with close notes into
+one `Lesson`: a model reads the notes (inside `<change>`, as data) and answers with a `LessonDraft` (summary,
+trigger, confidence); code adds the service, the source change, its evidence id, and redacts personal data before
+the model sees the notes and again before anything is stored. The same function runs at bootstrap (the service's
+historical changes, `python -m release_copilot.memory bootstrap`) and after a run whose deployment failed (the
+supervisor's `learn` step). A provenance ledger (`("service", svc, "learned_from")`) records every change learned
+from: running bootstrap again skips it without a model call.
+
+**Why.** "Facts in code, judgment in model" again: what a failure *means* is judgment, where it came from is a fact.
+A lesson without provenance can't be checked, and one learned twice from the same change would count twice.
+
+### D61. One lesson, one id: deduplicated by meaning, merged, never re-worded (P2)
+
+**What.** `remember` (`memory/store.py`) searches the service's lessons for the new one's text (summary and
+trigger, embedded with pgvector). A hit at least `duplicate_similarity` (0.85) similar is the same lesson: the new
+source and evidence are added to it, `seen` goes up, `last_seen_at` is refreshed and the higher confidence wins, but
+its key and wording stay. The key is made once from (service, first source change).
+
+**Why.** Lessons are cited (`memory:<key>`) in change requests that auditors read later. A merge that changed the
+key or the text would break or silently change those citations. Similarity, not exact text, because a model words
+the same lesson differently every time.
+
+### D62. Memory informs; the rules decide (P2)
+
+**What.** A `recall` node after `finalize` reads the top `recall_k` lessons for the release once (similarity times
+the decayed confidence, above `min_similarity`, not past `ttl_days`) and checkpoints them as `MemoryRecall`. The risk
+rationale and the rollback plan must cite every recalled lesson (`[memory:<id>]`), and both checks reject a text
+that doesn't (the rationale falls back to the code one, which cites them; the plan's reflection blocks). The tier
+and the decision are computed before the lessons are read, and `evaluate_policy` has no input for them.
+
+**Why.** Memory is the part of the system anyone can write to indirectly (a close note is free text), so it must
+not be able to move a release through the gate. Read once and checkpointed, so the rationale and the plan cite the
+same lessons, also after a resume. A store that can't be read is a gap: memory adds context, a run never fails on it.
+
+### D63. Old lessons fade; a person can remove one for good (P2)
+
+**What.** A lesson's weight is `confidence * 0.5 ** (days since last seen / half_life_days)`; below `min_weight`
+or past `ttl_days` it isn't recalled, and `prune` deletes it. Seeing it again (a new change teaching it) resets the
+clock. `forget` deletes a lesson but keeps the ledger entries, so bootstrap doesn't learn it back.
+
+**Why.** A lesson about a table that was redesigned two years ago is noise in today's plan. And memory poisoning is
+a real risk for an agent that learns from text: the answer is a visible citation in every use plus an admin who
+can remove it, without the system relearning it from the same source.
+
+**Short-term memory.** The custom worker compacts its conversation before each model call (`agents/context.py`):
+the system prompt and the task stay, then the latest whole tool turns that fit `context_tokens`; dropped turns are
+summarised by code (the tool calls made), with no model call. The state keeps every message, so the report still
+reads all the evidence.
+
 ---
 
 ## 5. Known limitations and follow-ups
@@ -864,11 +915,18 @@ reports count. Closing it is a fact about the outcome, so it happens only when t
 | Approvers are resolved when the run asks; a manager who changes later isn't followed | ServiceNow's own delegation covers absences | Re-resolve on escalation, if teams need it |
 | The SLO compares the *mean* response time, not a p95 | App Service metrics have no percentiles; the mean still catches the mock's (and most) regressions | Application Insights `requests/duration` percentiles, a `p95` signal in `assess_health` |
 | The watch runs in one process; a crash re-runs it from the start (its checks aren't kept) | The swap is checkpointed and idempotent, so a crash never swaps twice (D58) | Persist each check, or make each poll a scheduled wake like the SLA (D55) |
-| Past incidents come from ServiceNow's change history only | That's where unsuccessful changes are recorded | P2: long-term memory of incidents and their fixes |
+| ~~Past incidents come from ServiceNow's change history only~~ | | **Done in P2**: lessons from failed changes, recalled and cited in the plan (D60–D62) |
 | Feature flags aren't in the evidence, so the plan says there is no kill switch | The mock world has none | A flags source (LaunchDarkly, App Configuration) as evidence, and kill switches in the plan |
 | Additive vs destructive migrations are classified by name (`Add…`, `Create…`) | Fails closed: any other name is a manual step | Read the migration's operations (EF Core `Up()`), or have the team mark them |
 | A re-run after a crash between the swap and its checkpoint finds production already on the release and blocks | Fails closed; the resumed run (same thread) handles it, since the swap is idempotent | Recognise "production runs this build, staging runs the previous one" as a deployed state |
 | Health is checked on production only; the rollback isn't followed by a second watch | The swap back puts the previous, known-good release back | A short watch after the rollback, with its own card |
+| The memory thresholds (0.85 duplicate, 0.35 relevant) are defaults, not measured with the production embeddings model | Tests use keyword embeddings with known similarities; the numbers are policy, changed without code | O2/O3: an eval set of lesson pairs and release queries, and calibrate per embeddings model |
+| Recall searches a candidate pool of 4x k and re-ranks it by decayed confidence | A service has few lessons; the pool covers them | A score that combines similarity and weight inside the query, if a service has thousands |
+| The redaction before storing is `basic_redact` (emails, cards, SSNs, phones), not names | Close notes in the mock world are covered | G1: the real sanitizer, passed as `redact=` |
+| A poisoned close note becomes a lesson until someone forgets it | It can't change a tier, decision or plan step, and every use cites it (D62) | G2: a guardrail on lesson text; a review queue for lessons with low confidence |
+| Only failed changes teach; team preferences have a namespace but nothing writes it | The story's lessons are incidents | A "remember this" command from the CAB or the team channel |
+| Recall runs once per run, before the risk step; a lesson learned by a parallel run of another release isn't seen until the next run | Releases of one service don't run in parallel (P1's lock) | Recall again in `deploy_prepare`, if releases of a service overlap |
+| The prebuilt (Jira) worker doesn't compact its conversation | Its loop is short (a few tickets) | langchain's summarization middleware, or the same `compact_messages` as a `before_model` hook |
 
 ## 6. Glossary
 
