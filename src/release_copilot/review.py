@@ -11,6 +11,8 @@
     uv run python -m release_copilot.review --durable --document --change --approvals   # A7: ask, then wait for approval
     uv run python -m release_copilot.review --wake                               # A7: the SLA timer's wake (a cron runs it)
     uv run python -m release_copilot.review --durable --document --change --approvals --deploy --scenario failed_deploy  # A8
+    uv run python -m release_copilot.memory bootstrap                            # P2: learn from past failed changes
+    uv run python -m release_copilot.review --durable --document --change --approvals --deploy --memory  # P2: cite them
 
 With the mocks running (``make up``) and the tracing backends (``make obs-up``), it prints the trace id: the same
 trace in Phoenix and Langfuse. ``--scenario`` sends ``X-Mock-Scenario`` with every request (refused in production).
@@ -30,6 +32,7 @@ from release_copilot.agents.workers import span_names
 from release_copilot.config import Settings, get_settings
 from release_copilot.documents.store import PostgresDocumentStore
 from release_copilot.evidence.model import ReleaseIdentity
+from release_copilot.llm import get_embeddings
 from release_copilot.observability.tracing import configure_tracing
 from release_copilot.persistence.durable import run_release, wake_release
 from release_copilot.persistence.history import checkpoints, replay
@@ -53,7 +56,8 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--change", action="store_true", help="with --document: raise the ServiceNow change request, link it from Jira (A6)")
     parser.add_argument("--approvals", action="store_true", help="with --change: ask the tier's approvers and wait for them (A7)")
     parser.add_argument("--deploy", action="store_true", help="with --approvals: once approved, swap, watch and roll back on a breach (A8)")
-    parser.add_argument("--wake", action="store_true", help="wake the release's waiting run (the SLA timer): it re-reads the approvals. Add --deploy if the run was started with it")
+    parser.add_argument("--memory", action="store_true", help="with --durable: recall lessons for the risk and the rollback plan, learn from a failed deployment (P2)")
+    parser.add_argument("--wake", action="store_true", help="wake the release's waiting run (the SLA timer): it re-reads the approvals. Add --deploy and --memory if the run was started with them")
     args = parser.parse_args()
     if args.change and not args.document:
         parser.error("--change needs --document: the change request's plans come from the release document")
@@ -63,6 +67,8 @@ def _args() -> argparse.Namespace:
         parser.error("--approvals needs --durable: a run that waits for people has to be checkpointed")
     if args.deploy and not args.approvals:
         parser.error("--deploy needs --approvals: only an approved change is deployed")
+    if args.memory and not args.durable:
+        parser.error("--memory needs --durable: the lessons live in Postgres")
     if args.wake:
         args.durable = args.document = args.change = args.approvals = True  # the graph the waiting run was built with
     return args
@@ -126,6 +132,14 @@ async def main() -> None:
             print(f"  {check.at:%H:%M:%S} {check.verdict}: {'; '.join(check.reasons) or 'ok'}")
         for gap in deploy.gaps:
             print(f"  gap {gap.error_type}: {gap.message}")
+    if (recalled := result.memory) is not None:
+        print(f"memory: {len(recalled.lessons)} lesson(s) recalled")
+        for r in recalled.lessons:
+            print(f"  [{r.id}] {r.lesson.summary} (similarity {r.similarity:.2f}, weight {r.weight:.2f})")
+        for gap in recalled.gaps:
+            print(f"  gap {gap.error_type}: {gap.message}")
+    if (learned := result.learned) is not None:
+        print(f"learned: {learned.status}: {learned.reason}")
     print(f"usage: {result.usage['total_tokens']} tokens, ${result.usage['total_cost_usd']}")
     if result.trace_id is None:
         print("tracing is off (RELEASE_COPILOT_TRACING__ENABLED=true to turn it on)")
@@ -139,10 +153,12 @@ async def main() -> None:
 
 async def _durable(args: argparse.Namespace, settings: Settings, identity: ReleaseIdentity) -> SupervisorRun | None:
     """P1: the run goes through ``run_release`` (or ``replay``) on Postgres. None when nothing ran."""
-    async with open_persistence(settings) as p, Toolbox.from_settings(settings) as box:
+    embeddings = get_embeddings() if args.memory else None
+    async with open_persistence(settings, embeddings=embeddings) as p, Toolbox.from_settings(settings) as box:
         graph = build_supervisor(
             box, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy(),
             change_requests=args.change, approvals=args.approvals, deployments=args.deploy,
+            memory=p.store if args.memory else None,
         )
         if args.history:
             latest = await p.runs.latest(identity.correlation_id)

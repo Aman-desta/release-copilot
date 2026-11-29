@@ -19,6 +19,10 @@ change (A6) and needs nobody; a ``normal`` change always needs someone, so the t
 the health thresholds (the SLO) that trigger an automatic rollback, and which migrations are safe to leave in place
 when the code is rolled back. The CAB approves these numbers once, with the policy; a rollback inside them needs
 no new approval.
+
+**What memory keeps and recalls** is policy too (``memory``, P2): how similar two lessons must be to count as one,
+how many lessons a run recalls and how relevant they must be, and how fast an old lesson loses weight. Lessons
+inform the rationale and the rollback plan; they never change a tier or a decision (the rules above do).
 """
 
 import hashlib
@@ -174,6 +178,23 @@ class DeployPolicy(_Frozen):
         return max(1, (self.watch_minutes * 60) // self.poll_seconds)
 
 
+class MemoryPolicy(_Frozen):
+    """How long-term memory deduplicates, recalls and ages lessons (P2)."""
+
+    duplicate_similarity: float = Field(default=0.85, gt=0, le=1, description="At least this similar: the same lesson, merged.")
+    recall_k: int = Field(default=3, ge=1, le=10, description="At most this many lessons per run.")
+    min_similarity: float = Field(default=0.35, ge=0, lt=1, description="Less similar to the run's query: not recalled.")
+    half_life_days: float = Field(default=180, gt=0, description="A lesson not seen again for this long counts half.")
+    ttl_days: int = Field(default=730, ge=1, description="Not seen again for this long: never recalled, and pruned.")
+    min_weight: float = Field(default=0.2, ge=0, lt=1, description="Decayed confidence below this: not recalled, and pruned.")
+
+    @model_validator(mode="after")
+    def _check(self) -> "MemoryPolicy":
+        if self.min_similarity >= self.duplicate_similarity:
+            raise ValueError("min_similarity must be below duplicate_similarity: a duplicate is always relevant")
+        return self
+
+
 class ChangePolicy(_Frozen):
     version: str
     block_min_tier: Tier = "high"  # a blocked release is at least this risky
@@ -181,6 +202,7 @@ class ChangePolicy(_Frozen):
     rules: tuple[Rule, ...]
     approvals: ApprovalPolicy = Field(default_factory=ApprovalPolicy)
     deployment: DeployPolicy = Field(default_factory=DeployPolicy)
+    memory: MemoryPolicy = Field(default_factory=MemoryPolicy)
 
     @model_validator(mode="after")
     def _check(self) -> "ChangePolicy":

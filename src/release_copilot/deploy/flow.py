@@ -55,6 +55,7 @@ from release_copilot.integrations.errors import (
     UpstreamUnavailableError,
 )
 from release_copilot.integrations.models import ChangeRequest
+from release_copilot.memory.model import MemoryRecall, RecalledLesson
 from release_copilot.risk.policy import DeployPolicy
 from release_copilot.tools.toolbox import Toolbox
 
@@ -81,7 +82,7 @@ def is_build_of(release: str | None, version: str) -> bool:
 
 
 async def prepare(box: Toolbox, assessment: ReleaseAssessment, change: ChangeResult, approval: ApprovalResult | None,
-                  policy: DeployPolicy, now: datetime) -> DeployResult:
+                  policy: DeployPolicy, now: datetime, lessons: tuple[RecalledLesson, ...] = ()) -> DeployResult:
     if approval is None or approval.status not in DEPLOYABLE:
         status = approval.status if approval is not None else "not run"
         return DeployResult(status="skipped", reason=f"not deploying: the approval step is {status}")
@@ -114,8 +115,8 @@ async def prepare(box: Toolbox, assessment: ReleaseAssessment, change: ChangeRes
         baseline = None
         gaps = _failed(exc, "reading production's baseline health", section="deploy.baseline")[1]
 
-    plan = build_rollback_plan(assessment.evidence, release=staging.release or "", previous_release=production.release, policy=policy)
-    issues = reflect_plan(plan.text, assessment.evidence, previous_release=production.release, policy=policy)
+    plan = build_rollback_plan(assessment.evidence, release=staging.release or "", previous_release=production.release, policy=policy, lessons=lessons)
+    issues = reflect_plan(plan.text, assessment.evidence, previous_release=production.release, policy=policy, lessons=lessons)
     result = DeployResult(status="ready", change_sys_id=sys_id, plan=plan, baseline=baseline, gaps=gaps)
     if issues:
         return result.model_copy(update={"status": "blocked", "reason": "the rollback plan is incomplete: " + "; ".join(issues)})
@@ -253,6 +254,7 @@ class DeployState(TypedDict):
     change: ChangeResult
     approval: ApprovalResult
     deploy: DeployResult  # absent until deploy_prepare has run (TypedDicts aren't checked at runtime)
+    memory: MemoryRecall  # P2: absent when the supervisor has no long-term memory
 
 
 class DeployOutput(TypedDict):
@@ -290,7 +292,9 @@ def build_deploy_graph(
 
     async def deploy_prepare(state: DeployState, config: RunnableConfig) -> dict:
         with run_context(config):
-            return {"deploy": await prepare(box, state["assessment"], state["change"], state.get("approval"), policy, clock())}
+            memory = state.get("memory")
+            lessons = memory.lessons if memory is not None else ()
+            return {"deploy": await prepare(box, state["assessment"], state["change"], state.get("approval"), policy, clock(), lessons)}
 
     async def deploy_swap(state: DeployState, config: RunnableConfig) -> dict:
         number = state["change"].number or ""

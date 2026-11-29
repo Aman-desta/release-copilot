@@ -9,7 +9,9 @@ Compared with the prebuilt agent (``prebuilt.py``), every rule is code we can re
 - the final answer is a separate, **reserved** model call (``with_structured_output``), so a worker that ran out of
   budget still answers with what it found;
 - every tool call gets a reply (results, errors and refusals alike), which the model API requires;
-- write tools get their idempotency key from the graph (D22).
+- write tools get their idempotency key from the graph (D22);
+- each model call sees the conversation compacted to the worker's ``context_tokens`` (P2, ``context.py``); the
+  state keeps every message, so the report still reads all the evidence.
 """
 
 import asyncio
@@ -32,6 +34,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 
+from release_copilot.agents.context import compact_messages
 from release_copilot.agents.findings import (
     Budget,
     WorkerInput,
@@ -184,7 +187,7 @@ def build_custom_worker(spec: WorkerSpec, tools: Sequence[BaseTool], model: Base
         }
 
     async def agent(state: CustomWorkerState, config: RunnableConfig) -> dict:
-        ai = await with_tools.ainvoke(state["messages"], config)
+        ai = await with_tools.ainvoke(compact_messages(state["messages"], spec.context_tokens), config)
         calls = state["model_calls"] + 1
         update: dict = {"messages": [ai], "model_calls": calls}
         if ai.tool_calls and calls >= spec.max_model_calls:
@@ -206,7 +209,7 @@ def build_custom_worker(spec: WorkerSpec, tools: Sequence[BaseTool], model: Base
 
     async def respond(state: CustomWorkerState, config: RunnableConfig) -> dict:
         # include_raw=True returns {"raw", "parsed", "parsing_error"}; the declared type is dict | BaseModel.
-        result = cast(dict, await answer.ainvoke([*state["messages"], HumanMessage(FINAL_INSTRUCTION)], config))
+        result = cast(dict, await answer.ainvoke([*compact_messages(state["messages"], spec.context_tokens), HumanMessage(FINAL_INSTRUCTION)], config))
         return {"output": None if result["parsing_error"] else result["parsed"], "model_calls": state["model_calls"] + 1}
 
     async def report(state: CustomWorkerState) -> dict:

@@ -2,11 +2,12 @@
 
 The plan is built in code from facts: what production runs now (the swap-back target), the migrations in the diff
 (``additive`` ones stay in place, any other is a manual step: the policy's pattern decides, and a migration it
-can't classify fails closed), the verification that confirms a rollback, and this service's past failed changes.
+can't classify fails closed), the verification that confirms a rollback, this service's past failed changes, and
+the lessons long-term memory recalled for this release (P2), each cited as ``[memory:<id>]``.
 
 **Reflection** (``reflect_plan``) re-reads the *rendered* plan against the evidence, independently of how it was
 built: does it name the release a rollback puts back, every migration in the diff (did it mention the PAY-102
-migration?), a manual step for each non-additive one, and the health query? The rendered text is what the CAB
+migration?), a manual step for each non-additive one, the health query, and a citation of every recalled lesson? The rendered text is what the CAB
 pre-approves, so that is what is checked. An issue blocks the deployment: a release doesn't go out with a rollback
 plan that doesn't cover it. Today the builder and the check agree by construction; the check is what keeps it so
 when the plan is edited, or written by a model.
@@ -18,6 +19,7 @@ from pathlib import PurePosixPath
 from release_copilot.deploy.model import Migration, RollbackPlan
 from release_copilot.documents.facts import MIGRATION_PATH
 from release_copilot.evidence.model import ReleaseEvidence
+from release_copilot.memory.model import RecalledLesson
 from release_copilot.risk.policy import DeployPolicy
 
 UNKNOWN_MIGRATIONS = "(unknown: the diff was not collected)"
@@ -40,7 +42,14 @@ def classify(filename: str, policy: DeployPolicy) -> Migration:
     return Migration(file=filename, kind="manual", action=f"{stem}: manual step (not additive): a DBA reverses it after the code is rolled back, with the CAB")
 
 
-def build_rollback_plan(evidence: ReleaseEvidence, *, release: str, previous_release: str, policy: DeployPolicy) -> RollbackPlan:
+def lesson_note(lesson: RecalledLesson) -> str:
+    stored = lesson.lesson
+    return f"{stored.summary.rstrip('.')} (learned from {', '.join(stored.sources)}) [{lesson.id}]"
+
+
+def build_rollback_plan(
+    evidence: ReleaseEvidence, *, release: str, previous_release: str, policy: DeployPolicy, lessons: tuple[RecalledLesson, ...] = ()
+) -> RollbackPlan:
     files = migration_files(evidence)
     if files is None:
         migrations: tuple[Migration, ...] = (Migration(
@@ -64,7 +73,7 @@ def build_rollback_plan(evidence: ReleaseEvidence, *, release: str, previous_rel
     )
     plan = RollbackPlan(
         service=evidence.identity.service, release=release, previous_release=previous_release,
-        migrations=migrations, verification=verification, past_incidents=past,
+        migrations=migrations, verification=verification, past_incidents=past, lessons=tuple(map(lesson_note, lessons)),
     )
     return plan.model_copy(update={"text": render_plan(plan, policy)})
 
@@ -88,10 +97,14 @@ def render_plan(plan: RollbackPlan, policy: DeployPolicy) -> str:
     ]
     if plan.past_incidents:
         lines += ["Past failed changes of this service:", *(f"- {p}" for p in plan.past_incidents)]
+    if plan.lessons:
+        lines += ["Lessons from past releases (long-term memory):", *(f"- {lesson}" for lesson in plan.lessons)]
     return "\n".join(lines)
 
 
-def reflect_plan(text: str, evidence: ReleaseEvidence, *, previous_release: str, policy: DeployPolicy) -> tuple[str, ...]:
+def reflect_plan(
+    text: str, evidence: ReleaseEvidence, *, previous_release: str, policy: DeployPolicy, lessons: tuple[RecalledLesson, ...] = ()
+) -> tuple[str, ...]:
     """What the rendered plan misses, judged from the evidence. Empty: the plan covers the release."""
     issues = []
     if previous_release not in text:
@@ -108,4 +121,7 @@ def reflect_plan(text: str, evidence: ReleaseEvidence, *, previous_release: str,
             issues.append(f"the migration {stem} isn't additive, and the plan doesn't make it a manual step")
     if "Http5xx" not in text:
         issues.append("it has no health query to verify a rollback with (Http5xx)")
+    for lesson in lessons:
+        if f"[{lesson.id}]" not in text:
+            issues.append(f"it doesn't cite the lesson {lesson.id} recalled for this release ({lesson.lesson.summary})")
     return tuple(issues)

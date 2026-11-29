@@ -20,6 +20,10 @@
   (``durable.wake_release``) resumes the thread.
 - **deploy** (A8, a subgraph: ``deploy/flow.py``): once approved, the rollback plan, the slot swap, the health
   watch, an automatic rollback on a breach, and the change request closed with what happened.
+- **recall** and **learn** (P2, when built with a long-term ``memory`` store): ``recall`` runs right after
+  ``finalize`` and reads the service's lessons for this release once (checkpointed: the risk rationale and the
+  rollback plan cite the same ``memory:<id>``s, even after a resume); ``learn`` runs last and turns the change this
+  run closed unsuccessfully into a lesson (``memory/learn.py``).
 
 Budgets: each worker has its own (A2); the run has a global token and cost budget (``budget.BudgetGuard``), and a
 ``recursion_limit`` per graph. Running out is a gap, never a crash.
@@ -47,6 +51,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from langgraph.types import Command, Send
 from pydantic import BaseModel
 
@@ -100,6 +105,12 @@ from release_copilot.evidence.model import EvidenceGap, ReleaseEvidence, Release
 from release_copilot.integrations.audit import AuditSink
 from release_copilot.llm.factory import get_chat_model
 from release_copilot.llm.usage import UsageTracker
+from release_copilot.memory.learn import (
+    STORE_ERRORS,
+    learn_from_change,
+    recall_for_release,
+)
+from release_copilot.memory.model import LearnResult, MemoryRecall
 from release_copilot.observability.tracing import run_span, trace_id_of
 from release_copilot.risk.model import RiskAssessment
 from release_copilot.risk.policy import ChangePolicy
@@ -117,7 +128,7 @@ Models = Callable[[str], BaseChatModel]
 
 def default_models(name: str) -> BaseChatModel:
     """"supervisor" and "writer" are roles; "risk" (the rationale) is written by the writer role; the rest are workers."""
-    if name == "risk":
+    if name in ("risk", "memory"):  # the risk rationale (A5) and the lesson extraction (P2)
         return get_chat_model("writer")
     return get_chat_model(name if name in ("supervisor", "writer") else "worker")
 
@@ -136,6 +147,8 @@ class SupervisorOutput(TypedDict):
     change: NotRequired[ChangeResult]  # only when built with change_requests=True (A6)
     approval: NotRequired[ApprovalResult]  # only when built with approvals=True (A7), once the step has finished
     deploy: NotRequired[DeployResult]  # only when built with deployments=True (A8), once the step has finished
+    memory: NotRequired[MemoryRecall]  # only when built with a memory store (P2): the lessons this run recalled
+    learned: NotRequired[LearnResult]  # only with memory and deployments (P2): what the run's outcome taught
 
 
 class SupervisorState(TypedDict):
@@ -155,6 +168,8 @@ class SupervisorState(TypedDict):
     change: ChangeResult
     approval: ApprovalResult
     deploy: DeployResult
+    memory: MemoryRecall
+    learned: LearnResult
 
 
 class WorkerJob(TypedDict):
@@ -197,6 +212,7 @@ def build_supervisor(
     clock: Clock = utc_now,
     deployments: bool = False,
     sleep: Sleep = asyncio.sleep,
+    memory: BaseStore | None = None,
 ) -> CompiledStateGraph:
     if change_requests and (change_policy is None or documents is None):
         raise ValueError("change_requests needs a change_policy (the risk) and a document store (the plans)")
@@ -204,6 +220,8 @@ def build_supervisor(
         raise ValueError("approvals needs change_requests: the approvers approve the change request")
     if deployments and not approvals:
         raise ValueError("deployments needs approvals: only an approved change is deployed")
+    if memory is not None and change_policy is None:
+        raise ValueError("memory needs a change_policy: its lessons feed the risk rationale, under the policy's memory rules")
     planner = models("supervisor").with_structured_output(FollowUpPlan, include_raw=True)
 
     def known_ids(state: SupervisorState) -> set[str]:
@@ -305,12 +323,24 @@ def build_supervisor(
     graph.add_edge("worker", "review")  # fan-in: review runs once, after every worker of the step has finished
     # The steps after the assessment, each optional, in order: risk (A5), then the document (A4).
     tail = ["finalize"]
+    if memory is not None:
+        assert change_policy is not None  # checked above
+
+        async def recall(state: SupervisorState, config: RunnableConfig) -> dict:
+            # Read once, before anything cites a lesson: the result is checkpointed (P2).
+            with run_context(config):
+                return {"memory": await recall_for_release(memory, state["assessment"], change_policy.memory, clock())}
+
+        graph.add_node("recall", recall)
+        tail.append("recall")
     if change_policy is not None:
         rationale_model = models("risk")
 
         async def risk(state: SupervisorState, config: RunnableConfig) -> dict:
             # The rules decide before the model is called; the model only writes the rationale (risk/rationale.py).
-            return {"risk": await assess_risk(state["assessment"], rationale_model, change_policy, config)}
+            recalled = state.get("memory")
+            lessons = recalled.lessons if recalled is not None else ()
+            return {"risk": await assess_risk(state["assessment"], rationale_model, change_policy, config, lessons=lessons)}
 
         graph.add_node("risk", risk)
         tail.append("risk")
@@ -336,6 +366,30 @@ def build_supervisor(
         # After an approval (or a standard change): plan, swap, watch, roll back on a breach, close (A8).
         graph.add_node("deploy", build_deploy_graph(box, change_policy.deployment, clock=clock, sleep=sleep))
         tail.append("deploy")
+    if memory is not None and deployments:
+        assert change_policy is not None
+        lesson_model = models("memory")
+
+        async def learn(state: SupervisorState, config: RunnableConfig) -> dict:
+            # Last, after the change is closed: a failed deployment's close notes become a lesson for the next one.
+            with run_context(config):
+                deploy = state.get("deploy")
+                closed = deploy.closed if deploy is not None else None
+                if closed is None:
+                    return {"learned": LearnResult(status="skipped", source_cr="", reason="this run closed no change request")}
+                try:
+                    learned = await learn_from_change(
+                        memory, lesson_model, closed, service=state["identity"].service, policy=change_policy.memory,
+                        now=clock(), config=config,
+                    )
+                except STORE_ERRORS as exc:
+                    message = f"remembering what {closed.number} taught failed: {type(exc).__name__}"
+                    gap = _agent_gap("memory.learn", "unavailable", type(exc).__name__, message)
+                    learned = LearnResult(status="failed", source_cr=closed.number, reason=message, gaps=(gap,))
+                return {"learned": learned}
+
+        graph.add_node("learn", learn)
+        tail.append("learn")
     for a, b in zip(tail, [*tail[1:], END], strict=True):
         graph.add_edge(a, b)
     return graph.compile(name="supervisor", checkpointer=checkpointer)
@@ -352,6 +406,8 @@ class SupervisorRun:
     approval: ApprovalResult | None = None  # A7: once the approval step finished (None while it waits)
     waiting: dict[str, Any] | None = None  # A7: what the run waits for (the interrupt's payload), when it stopped to wait
     deploy: DeployResult | None = None  # A8: when built with deployments=True and the run got past the approval
+    memory: MemoryRecall | None = None  # P2: the lessons recalled, when built with a memory store
+    learned: LearnResult | None = None  # P2: what the run's outcome taught, with memory and deployments
 
 
 async def run_supervisor(
@@ -419,11 +475,17 @@ async def run_supervisor(
         deploy: DeployResult | None = out.get("deploy")
         if deploy is not None:
             span.set_attribute("release_copilot.deploy", deploy.status)
+        recalled: MemoryRecall | None = out.get("memory")
+        if recalled is not None:
+            span.set_attribute("release_copilot.memory.recalled", len(recalled.lessons))
+        learned: LearnResult | None = out.get("learned")
+        if learned is not None:
+            span.set_attribute("release_copilot.memory.learned", learned.status)
         if usage["total_cost_usd"] is not None:
             span.set_attribute("release_copilot.usage.cost_usd", usage["total_cost_usd"])
     return SupervisorRun(
         assessment=assessment, usage=usage, trace_id=trace_id_of(span), document=document, risk=risk, change=change,
-        approval=approval, waiting=waiting, deploy=deploy,
+        approval=approval, waiting=waiting, deploy=deploy, memory=recalled, learned=learned,
     )
 
 
@@ -450,7 +512,8 @@ def checkpoint_serializer() -> JsonPlusSerializer:
     allowlist is the safe form. It is built from the state's types, so a new model in the state is covered.
     """
     roots = (ReleaseIdentity, ReleaseEvidence, TaskReport, EvidenceGap, WorkerTask, RejectedFollowUp, ReleaseAssessment,
-             DocumentResult, DocumentContext, DocumentDraft, RiskAssessment, ChangeResult, ApprovalResult, DeployResult)  # the document subgraph's state is checkpointed too
+             DocumentResult, DocumentContext, DocumentDraft, RiskAssessment, ChangeResult, ApprovalResult, DeployResult,
+             MemoryRecall, LearnResult)  # the document subgraph's state is checkpointed too
     return JsonPlusSerializer(allowed_msgpack_modules=sorted((t.__module__, t.__name__) for t in _model_types(roots)))
 
 

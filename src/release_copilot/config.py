@@ -187,6 +187,9 @@ class DatabaseSettings(BaseSettings):
     env: Literal["local", "test", "prod"] = "local"
     database_url: SecretStr
     db_schema: str = "copilot"
+    # The long-term memory's pgvector column size (P2): fixed when ``make migrate`` creates the table, so it is a
+    # database setting. ``Settings`` checks that the embeddings model produces vectors of this size.
+    vector_dimensions: int = Field(default=1536, ge=1, le=16000)
 
     @field_validator("database_url")
     @classmethod
@@ -233,6 +236,12 @@ class Settings(DatabaseSettings):
     notify: NotifySettings = Field(default_factory=NotifySettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
     tracing: TracingSettings = Field(default_factory=TracingSettings)
+
+    @model_validator(mode="after")
+    def _vectors_fit(self) -> "Settings":
+        if self.llm.embedding_dimensions != self.vector_dimensions:
+            raise ValueError("llm.embedding_dimensions must equal vector_dimensions: the memory's pgvector column has that size")
+        return self
 
     def _check_production(self) -> None:
         # Tracing first, then the database rules (DatabaseSettings), then the integrations.

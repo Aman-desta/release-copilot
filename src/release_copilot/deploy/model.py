@@ -84,6 +84,7 @@ class RollbackPlan(_Frozen):
     migrations: tuple[Migration, ...]
     verification: tuple[str, ...]  # how a rollback is confirmed
     past_incidents: tuple[str, ...] = ()  # this service's changes that were closed unsuccessful
+    lessons: tuple[str, ...] = ()  # P2: "summary [memory:<id>]" for each lesson recalled for this release
     text: str = ""  # rendered (plan.render_plan): what the change request holds
 
 

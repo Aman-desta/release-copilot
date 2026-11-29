@@ -10,6 +10,10 @@ The text is checked like a release document (A4): citations must be known and we
 cited, and the text must not state a tier other than the computed one ("the risk is low" on a high-risk release
 is the same tier change, made in words). A rationale that fails, is missing, or ran out of budget is replaced by a
 **code rationale** built from the factors: the change request always has an explanation, and it is never wrong.
+
+**Lessons** (P2, long-term memory) are context: the brief lists the lessons recalled for this release, the
+rationale must cite each one (``[memory:<id>]``), and the code rationale lists them too. They can't change the tier
+or the decision, which were computed before the lessons were read.
 """
 
 import re
@@ -25,6 +29,7 @@ from release_copilot.agents.budget import BudgetExceeded
 from release_copilot.documents.claims import sentences
 from release_copilot.documents.facts import document_context
 from release_copilot.evidence.model import EvidenceGap
+from release_copilot.memory.model import RecalledLesson
 from release_copilot.risk import engine
 from release_copilot.risk.model import RiskAssessment, Tier
 from release_copilot.risk.policy import ChangePolicy
@@ -42,6 +47,7 @@ Rules:
 - Three to six sentences. Start with the decision and the tier, then the blockers (if any), then the other factors.
 - Cite evidence for every factual sentence, one id per pair of square brackets, exactly as listed: [gh:dependabot:34].
 - Cite every blocker's evidence.
+- If lessons from past releases are listed, say how each one bears on this release, citing it: [memory:3f2a9c1b7e40].
 - State the tier only as given. Never describe the risk as lower or higher than the assessed tier.
 - In model_tier, give your own independent view of the tier. It is recorded for reviewers and does not change \
 the decision.
@@ -57,7 +63,12 @@ class RiskRationale(BaseModel):
     model_tier: Tier = Field(description="Your own view of the risk tier. Recorded for reviewers; it does not change the decision.")
 
 
-def rationale_brief(risk: RiskAssessment, signals: RiskSignals) -> str:
+def lesson_line(lesson: RecalledLesson) -> str:
+    stored = lesson.lesson
+    return f"- {stored.summary} (applies when: {stored.trigger}; learned from {', '.join(stored.sources)}) [{lesson.id}]"
+
+
+def rationale_brief(risk: RiskAssessment, signals: RiskSignals, lessons: tuple[RecalledLesson, ...] = ()) -> str:
     def factor_line(f) -> str:
         effects = [e for e in (
             "BLOCKS" if f.block else "", f"+{f.points} points" if f.points else "",
@@ -75,10 +86,11 @@ def rationale_brief(risk: RiskAssessment, signals: RiskSignals) -> str:
         "",
         f"Conditions to proceed: {'; '.join(risk.conditions) or 'none'}",
         f"Evidence coverage: {signals.evidence_coverage.value}",
+        *(["", "Lessons from past releases of this service (context: they don't change the tier):", *map(lesson_line, lessons)] if lessons else []),
     ])
 
 
-def code_rationale(risk: RiskAssessment) -> str:
+def code_rationale(risk: RiskAssessment, lessons: tuple[RecalledLesson, ...] = ()) -> str:
     """The deterministic explanation: used when the model's is missing or fails its checks."""
     lines = [f"Decision {risk.decision}, risk tier {risk.tier.replace('_', ' ')} (score {risk.score}, policy {risk.policy_version})."]
     for f in risk.factors:
@@ -86,20 +98,24 @@ def code_rationale(risk: RiskAssessment) -> str:
         lines.append(f"{'Blocker' if f.block else 'Factor'} {f.rule_id}: {f.reason}{' (evidence unknown)' if f.unknown else ''} {ids}".rstrip() + ".")
     if risk.conditions:
         lines.append("Conditions: " + "; ".join(risk.conditions) + ".")
+    for lesson in lessons:
+        lines.append(f"Lesson from {', '.join(lesson.lesson.sources)}: {lesson.lesson.summary.rstrip('.')} [{lesson.id}].")
     return " ".join(lines)
 
 
-def rationale_problems(text: str, risk: RiskAssessment, known_ids: frozenset[str]) -> list[str]:
+def rationale_problems(text: str, risk: RiskAssessment, known_ids: frozenset[str], lesson_ids: frozenset[str] = frozenset()) -> list[str]:
     """Why a model rationale can't be used: empty when it can."""
     problems: list[str] = []
     found = sentences(text)
     cited = {c for s in found for c in s.citations}
-    unknown = sorted((cited - known_ids) | {m for s in found for m in s.malformed})
+    unknown = sorted((cited - known_ids - lesson_ids) | {m for s in found for m in s.malformed})
     if unknown:
         problems.append(f"unknown or malformed citations: {', '.join(unknown)}")
     for blocker in risk.blockers:
         if blocker.evidence_ids and not cited & set(blocker.evidence_ids):
             problems.append(f"blocker {blocker.rule_id} is not cited")
+    if missing := sorted(lesson_ids - cited):
+        problems.append(f"recalled lessons are not cited: {', '.join(missing)}")
     stated = {_TIER_WORDS[(a or b).lower()] for a, b in _TIER_CLAIM.findall(" ".join(s.claim for s in found))}
     if stated - {risk.tier}:
         problems.append(f"states a tier other than {risk.tier}: {', '.join(sorted(stated - {risk.tier}))}")
@@ -107,17 +123,20 @@ def rationale_problems(text: str, risk: RiskAssessment, known_ids: frozenset[str
 
 
 def with_rationale(
-    risk: RiskAssessment, answer: RiskRationale | None, known_ids: frozenset[str], gap: EvidenceGap | None = None
+    risk: RiskAssessment, answer: RiskRationale | None, known_ids: frozenset[str], gap: EvidenceGap | None = None,
+    lessons: tuple[RecalledLesson, ...] = (),
 ) -> RiskAssessment:
     """The assessment with its rationale. Only the rationale fields change, whatever ``answer`` says."""
-    problems = rationale_problems(answer.rationale, risk, known_ids) if answer is not None else []
+    lesson_ids = frozenset(r.id for r in lessons)
+    problems = rationale_problems(answer.rationale, risk, known_ids, lesson_ids) if answer is not None else []
     use_model = answer is not None and not problems
     return risk.model_copy(update={
-        "rationale": answer.rationale if use_model else code_rationale(risk),  # type: ignore[union-attr]
+        "rationale": answer.rationale if use_model else code_rationale(risk, lessons),  # type: ignore[union-attr]
         "rationale_source": "model" if use_model else "code",
         "rationale_problems": tuple(problems),
         "model_tier": answer.model_tier if answer is not None else None,
         "gaps": (*risk.gaps, *([gap] if gap else [])),
+        "lessons": tuple(sorted(lesson_ids)),
     })
 
 
@@ -126,18 +145,19 @@ def _gap(kind: str, error_type: str, message: str) -> EvidenceGap:
 
 
 async def assess_risk(
-    assessment: ReleaseAssessment, model: BaseChatModel, policy: ChangePolicy, config: RunnableConfig | None = None
+    assessment: ReleaseAssessment, model: BaseChatModel, policy: ChangePolicy, config: RunnableConfig | None = None,
+    lessons: tuple[RecalledLesson, ...] = (),
 ) -> RiskAssessment:
     """Signals -> rules (the decision) -> the model's rationale (checked). The decision is made before the model call."""
     ctx = document_context(assessment)
     signals = risk_signals(assessment, ctx.facts)
     risk = engine.evaluate_policy(signals, policy)  # through the module: tests and the graph run the same function
-    messages = [SystemMessage(RATIONALE_PROMPT), HumanMessage(rationale_brief(risk, signals))]
+    messages = [SystemMessage(RATIONALE_PROMPT), HumanMessage(rationale_brief(risk, signals, lessons))]
     try:
         result = cast(dict, await model.with_structured_output(RiskRationale, include_raw=True).ainvoke(messages, config))
     except BudgetExceeded as exc:
-        return with_rationale(risk, None, ctx.known_ids, _gap("exhausted", "BudgetExhausted", str(exc)))
+        return with_rationale(risk, None, ctx.known_ids, _gap("exhausted", "BudgetExhausted", str(exc)), lessons)
     answer: RiskRationale | None = result["parsed"]
     if answer is None or result["parsing_error"] is not None:
-        return with_rationale(risk, None, ctx.known_ids, _gap("unavailable", "InvalidOutput", "the risk rationale answer was invalid"))
-    return with_rationale(risk, answer, ctx.known_ids)
+        return with_rationale(risk, None, ctx.known_ids, _gap("unavailable", "InvalidOutput", "the risk rationale answer was invalid"), lessons)
+    return with_rationale(risk, answer, ctx.known_ids, lessons=lessons)

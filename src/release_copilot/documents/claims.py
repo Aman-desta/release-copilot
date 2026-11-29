@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from release_copilot.documents.facts import CVE, VERSION
 
 # One id per bracket; several brackets in a row for several ids. Prefixes: the evidence sources, facts and gaps.
-CITATION = re.compile(r"\[((?:jira|gh|sonar|azure|snow|fact|gap):[^\[\]\s]+)\]")
+CITATION = re.compile(r"\[((?:jira|gh|sonar|azure|snow|fact|gap|memory):[^\[\]\s]+)\]")  # memory: P2 lessons
 # Anything shaped like a citation: "[word:...]", with any case, spacing or prefix. What matches this but not
 # CITATION is a malformed citation ("[jira: PAY-1]", "[JIRA:PAY-1]", "[confluence:RB-12]"): it would render like
 # a checked citation without being one, so the validator must see it instead of reading it as prose (fail closed).

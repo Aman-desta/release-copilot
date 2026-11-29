@@ -23,6 +23,8 @@ class WorkerSpec:
     implementation: Implementation = "custom"
     # The evidence sections this worker reads (A3 planning): when every one of them is unknown, the worker is skipped.
     reads: tuple[str, ...] = ()
+    # Short-term memory (P2): each model call sees at most about this many tokens of the conversation (context.py).
+    context_tokens: int = 24_000
 
     @property
     def prompt(self) -> str:

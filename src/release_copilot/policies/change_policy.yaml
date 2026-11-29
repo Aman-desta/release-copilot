@@ -96,3 +96,13 @@ deployment:
     max_response_time_seconds: 1.0 # and never above 1s, even without a baseline
     min_requests: 100              # fewer requests than this: the error rate is unknown, not 0
   additive_migration: '^\d*_?(Add|Create)[A-Z]'  # left in place on rollback; any other migration is a manual step
+
+# --- memory (P2): lessons from past releases ----------------------------------------------------------------
+# Lessons are context for the risk rationale and the rollback plan, cited as memory:<id>. They never change a tier.
+memory:
+  duplicate_similarity: 0.85  # this similar to a stored lesson: the same lesson (merged, one id)
+  recall_k: 3                 # lessons per run, at most
+  min_similarity: 0.35        # less relevant than this to the release: not recalled
+  half_life_days: 180         # a lesson not seen again for 6 months counts half
+  ttl_days: 730               # not seen again for 2 years: forgotten (prune)
+  min_weight: 0.2             # decayed confidence below this: not recalled

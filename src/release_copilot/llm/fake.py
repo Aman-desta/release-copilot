@@ -1,4 +1,4 @@
-"""Deterministic chat model for tests and offline runs (``RELEASE_COPILOT_LLM__PROVIDER=fake``).
+"""Deterministic chat model (and embeddings) for tests and offline runs (``RELEASE_COPILOT_LLM__PROVIDER=fake``).
 
 - Replies come from a script (``responses``), consumed in order; the last one repeats once the script runs out.
 - ``bind_tools`` works (the tools are recorded), so agents and ``with_structured_output`` run unchanged:
@@ -7,12 +7,16 @@
 - A model name starting with ``fail`` raises ``openai.APIConnectionError``: use it to exercise fallbacks.
 """
 
+import hashlib
+import math
+import re
 from collections.abc import Sequence
 from typing import Any
 
 import httpx
 import openai
 from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -72,3 +76,38 @@ class FakeChatModel(BaseChatModel):
         }
         message.response_metadata = {"model_name": self.model_name, "finish_reason": "stop"}
         return ChatResult(generations=[ChatGeneration(message=message)], llm_output={"model_name": self.model_name})
+
+
+class KeywordEmbeddings(Embeddings):
+    """Deterministic embeddings where texts that share words are similar: for memory tests and offline runs.
+
+    ``DeterministicFakeEmbedding`` gives every text an unrelated random vector, so only identical texts match;
+    semantic deduplication and recall need *near* matches. Here each word (lowercased, a plural ``s`` dropped,
+    stop words skipped) adds 1 to a dimension chosen by a stable hash, and the vector is L2-normalised: the cosine
+    similarity of two texts grows with the words they share. Not a language model: synonyms don't match.
+    """
+
+    _STOP = frozenset({
+        "a", "an", "and", "applies", "are", "as", "at", "be", "before", "by", "for", "from", "in", "into", "is", "it",
+        "its", "of", "on", "or", "the", "this", "to", "was", "with", "when",
+    })
+
+    def __init__(self, size: int = 256) -> None:
+        self.size = size
+
+    def _words(self, text: str) -> list[str]:
+        words = (w[:-1] if len(w) > 3 and w.endswith("s") else w for w in re.findall(r"[a-z0-9]+", text.lower()))
+        return [w for w in words if w not in self._STOP]
+
+    def _embed(self, text: str) -> list[float]:
+        vector = [0.0] * self.size
+        for word in self._words(text):
+            vector[int.from_bytes(hashlib.blake2b(word.encode(), digest_size=4).digest(), "big") % self.size] += 1.0
+        norm = math.sqrt(sum(v * v for v in vector)) or 1.0
+        return [v / norm for v in vector]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._embed(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed(text)

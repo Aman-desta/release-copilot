@@ -338,4 +338,8 @@ def run_outcome(result: SupervisorRun) -> dict[str, Any]:
         outcome |= {"deploy": result.deploy.status}
         if result.deploy.closed is not None:
             outcome["close_code"] = result.deploy.closed.close_code
+    if result.memory is not None:
+        outcome["lessons_recalled"] = [r.id for r in result.memory.lessons]
+    if result.learned is not None:
+        outcome["learned"] = result.learned.status
     return outcome

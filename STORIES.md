@@ -16,8 +16,8 @@ Each story's status goes at the end of its `###` heading line: *(none)* = open �
 
 | Status | Stories |
 |---|---|
-| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8 |
-| Next up | P2 |
+| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2 |
+| Next up | P3 |
 
 **Suggested order:** F2, F3, T1, T2, T3, T4, T5 → A1, A2, A3 (first end-to-end run) → O1 (trace everything from here on) →
 A4, A5, P1, A6, A7, A8 → P2, P3 → G1, G2 → O2, O3, O4 → M1, M2 → S1, S2, S3 → X1, X2.
@@ -238,7 +238,7 @@ continues from the checkpoint; a duplicate callback is a no-op; rejection ends t
 **Acceptance:** a crash in the middle of a run followed by a resume finishes without repeating completed side
 effects; every ServiceNow, GitHub or Azure write has an audit row.
 
-### P2 [P1, M] Long-term agent memory (PostgresStore + pgvector)
+### P2 [P1, M] Long-term agent memory (PostgresStore + pgvector) ✅ Done
 **As** the copilot **I want** to remember lessons across releases **so that** past incidents shape risk and rollback plans.
 - `AsyncPostgresStore` with a pgvector index (embeddings from F3); namespaces `("service", "payments-api", "lessons")`,
   `("team", "payments", "preferences")`.
