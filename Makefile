@@ -1,4 +1,4 @@
-.PHONY: up down ps logs migrate revision psql psql-admin test db-destroy obs-up obs-down obs-logs review
+.PHONY: up down ps logs migrate ingest revision psql psql-admin test db-destroy obs-up obs-down obs-logs review
 
 OBS = docker compose -f compose.observability.yaml
 
@@ -26,6 +26,9 @@ logs:
 migrate:       ## apply migrations as the app role, then LangGraph's checkpoint tables (P1)
 	uv run alembic upgrade head
 	uv run python -m release_copilot.persistence.setup
+
+ingest:        ## embed knowledge/ into knowledge_chunks (P3); only changed files are embedded again
+	uv run python -m release_copilot.knowledge ingest
 
 revision:      ## make revision m="add runs table"
 	uv run alembic revision -m "$(m)"

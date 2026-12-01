@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from release_copilot.agents.assessment import ReleaseAssessment
 from release_copilot.evidence.index import EvidenceIndex
 from release_copilot.evidence.model import ReleaseEvidence
+from release_copilot.knowledge.model import RetrievedSection
 
 BLOCKING_SEVERITIES = ("critical", "high")
 OK_CONCLUSIONS = ("success", "neutral", "skipped")
@@ -73,6 +74,8 @@ class DocumentContext(_Frozen):
     # Each entry is one risk the risks section must cite: any one of the ids in the entry will do.
     # A blocking alert: (its id,). The failing gate: (the gate's id, fact:gate_status). Built from the facts.
     must_cite_in_risks: tuple[tuple[str, ...], ...] = ()
+    # P3: template and policy sections the writer was given; their ids are in known_ids (citable, not required).
+    guidance: tuple[RetrievedSection, ...] = ()
 
 
 # ----------------------------------------------------------------------------------------------- build

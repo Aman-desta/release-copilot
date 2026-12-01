@@ -24,6 +24,9 @@
   ``finalize`` and reads the service's lessons for this release once (checkpointed: the risk rationale and the
   rollback plan cite the same ``memory:<id>``s, even after a resume); ``learn`` runs last and turns the change this
   run closed unsuccessfully into a lesson (``memory/learn.py``).
+- **knowledge** (P3, when built with a ``knowledge`` base): no node of its own. ``risk`` retrieves the policy
+  section behind each rule that fired and its rationale must cite them (``policy:<doc>#<section>``); the document's
+  ``write`` retrieves the template's description of each section and gets the risk's policy sections, citable.
 
 Budgets: each worker has its own (A2); the run has a global token and cost budget (``budget.BudgetGuard``), and a
 ``recursion_limit`` per graph. Running out is a gap, never a crash.
@@ -103,6 +106,7 @@ from release_copilot.evidence.collect import collect_release_evidence
 from release_copilot.evidence.index import EvidenceIndex
 from release_copilot.evidence.model import EvidenceGap, ReleaseEvidence, ReleaseIdentity
 from release_copilot.integrations.audit import AuditSink
+from release_copilot.knowledge.store import KnowledgeBase
 from release_copilot.llm.factory import get_chat_model
 from release_copilot.llm.usage import UsageTracker
 from release_copilot.memory.learn import (
@@ -213,6 +217,7 @@ def build_supervisor(
     deployments: bool = False,
     sleep: Sleep = asyncio.sleep,
     memory: BaseStore | None = None,
+    knowledge: KnowledgeBase | None = None,
 ) -> CompiledStateGraph:
     if change_requests and (change_policy is None or documents is None):
         raise ValueError("change_requests needs a change_policy (the risk) and a document store (the plans)")
@@ -340,14 +345,17 @@ def build_supervisor(
             # The rules decide before the model is called; the model only writes the rationale (risk/rationale.py).
             recalled = state.get("memory")
             lessons = recalled.lessons if recalled is not None else ()
-            return {"risk": await assess_risk(state["assessment"], rationale_model, change_policy, config, lessons=lessons)}
+            return {"risk": await assess_risk(state["assessment"], rationale_model, change_policy, config, lessons=lessons, knowledge=knowledge)}
 
         graph.add_node("risk", risk)
         tail.append("risk")
     if documents is not None:
         # A compiled subgraph as a node: it reads the "assessment" key and writes "document", both shared with
         # the supervisor's state, so no wrapper is needed and its nodes show up in the same trace.
-        graph.add_node("document", build_document_graph(models("writer"), documents, box.github))
+        graph.add_node("document", build_document_graph(
+            models("writer"), documents, box.github, knowledge=knowledge,
+            knowledge_policy=change_policy.knowledge if change_policy is not None else None,
+        ))
         tail.append("document")
     if change_requests:
         # A deterministic step, not a tool: the rules and the document decide, no model (A6).

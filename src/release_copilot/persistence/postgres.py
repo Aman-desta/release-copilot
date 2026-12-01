@@ -13,6 +13,8 @@ Tables: Alembic creates the app's (``make migrate``); ``setup_checkpointer`` cre
 library's own ``.setup()`` (``python -m release_copilot.persistence.setup``, also run by ``make migrate``): the
 checkpoints, and the long-term memory store (P2: ``store`` and ``store_vectors``, a pgvector column of
 ``vector_dimensions``). The store needs the embeddings model to search: ``open_persistence(settings, embeddings=...)``.
+The knowledge base (P3, ``knowledge_chunks``) is an Alembic table; ``python -m release_copilot.knowledge ingest``
+fills it, with the same embeddings.
 """
 
 from collections.abc import AsyncIterator
@@ -28,6 +30,7 @@ from psycopg_pool import AsyncConnectionPool
 from release_copilot.agents.supervisor import checkpoint_serializer
 from release_copilot.config import DatabaseSettings
 from release_copilot.documents.store import PostgresDocumentStore
+from release_copilot.knowledge.store import PostgresKnowledgeBase
 from release_copilot.memory.store import memory_index
 from release_copilot.persistence.audit import PostgresAuditLog
 from release_copilot.persistence.runs import PostgresRunStore
@@ -43,6 +46,7 @@ class Persistence:
     audit: PostgresAuditLog
     documents: PostgresDocumentStore
     store: AsyncPostgresStore  # long-term memory (P2); it can search only when opened with embeddings
+    knowledge: PostgresKnowledgeBase  # policy and template RAG (P3): knowledge_chunks; searches need embeddings too
 
 
 class _SetupOnly(Embeddings):
@@ -75,6 +79,7 @@ async def open_persistence(settings: DatabaseSettings, *, embeddings: Embeddings
             audit=PostgresAuditLog(pool, settings.db_schema),
             documents=PostgresDocumentStore(settings.database_conninfo(), settings.db_schema, pool=pool),
             store=AsyncPostgresStore(pool, index=memory_index(embeddings or _SetupOnly(), settings.vector_dimensions)),  # type: ignore[arg-type]
+            knowledge=PostgresKnowledgeBase(pool, settings.db_schema, embeddings or _SetupOnly()),
         )
     finally:
         await pool.close()

@@ -6,7 +6,9 @@
                         v  |
                        revise  (once: only the failed sections are rewritten)
 
-- **write**: the writer model fills a ``DocumentDraft`` from a brief built in code (``writer.writer_brief``).
+- **write**: the writer model fills a ``DocumentDraft`` from a brief built in code (``writer.writer_brief``). With
+  a knowledge base (P3), the brief also gets the template's description of each section and the policy sections
+  the risk assessment cited; their ids become citable.
 - **validate**: ``validate_document``, deterministic. No model judges its own citations.
 - **revise**: one targeted revision: the failed sections, with their issues, go back to the writer; only those
   sections are taken from the answer, so a revision can't break a section that passed.
@@ -18,7 +20,7 @@ revision is ``rejected`` (stored, not published), and a publish that GitHub or t
 ``unpublished`` with a gap. Only a bug raises.
 """
 
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -49,6 +51,11 @@ from release_copilot.integrations.audit import audit_details
 from release_copilot.integrations.errors import IntegrationError
 from release_copilot.integrations.github import GitHubClient
 from release_copilot.integrations.models import Release
+from release_copilot.knowledge.guidance import template_guidance
+from release_copilot.knowledge.model import KnowledgeRecall
+from release_copilot.knowledge.store import KnowledgeBase
+from release_copilot.risk.model import RiskAssessment
+from release_copilot.risk.policy import KnowledgePolicy
 
 MAX_WRITER_CALLS = 2  # the draft, then one revision
 DocumentOutcome = Literal["published", "unpublished", "rejected", "failed"]
@@ -68,6 +75,7 @@ class DocumentResult(BaseModel):
 
 class DocumentInput(TypedDict):
     assessment: ReleaseAssessment
+    risk: NotRequired[RiskAssessment]  # in the supervisor, when it has a change policy: its policy sections (P3)
 
 
 class DocumentOutput(TypedDict):
@@ -78,6 +86,7 @@ class DocumentState(TypedDict):
     """Typed as required for the type checker; LangGraph fills the keys as the nodes write them."""
 
     assessment: ReleaseAssessment
+    risk: NotRequired[RiskAssessment]
     context: DocumentContext
     draft: DocumentDraft | None
     report: ValidationReport | None
@@ -92,7 +101,10 @@ def _gap(kind: Literal["unavailable", "exhausted", "blocked"], error_type: str, 
     return EvidenceGap(source="agent", section="document", kind=kind, error_type=error_type, message=message, retryable=retryable)
 
 
-def build_document_graph(writer: BaseChatModel, store: DocumentStore, github: GitHubClient) -> CompiledStateGraph:
+def build_document_graph(
+    writer: BaseChatModel, store: DocumentStore, github: GitHubClient, *, knowledge: KnowledgeBase | None = None,
+    knowledge_policy: KnowledgePolicy | None = None,
+) -> CompiledStateGraph:
     structured = writer.with_structured_output(DocumentDraft, include_raw=True)
 
     async def ask(messages: list[BaseMessage], config: RunnableConfig) -> tuple[DocumentDraft | None, EvidenceGap | None]:
@@ -110,8 +122,13 @@ def build_document_graph(writer: BaseChatModel, store: DocumentStore, github: Gi
 
     async def write(state: DocumentState, config: RunnableConfig) -> dict[str, Any]:
         ctx = document_context(state["assessment"])
+        recalled = await template_guidance(knowledge, knowledge_policy or KnowledgePolicy()) if knowledge is not None else KnowledgeRecall()
+        risk = state.get("risk")
+        guidance = {s.id: s for s in (*recalled.sections, *(risk.policy_sections if risk is not None else ()))}
+        if guidance:
+            ctx = ctx.model_copy(update={"guidance": tuple(guidance.values()), "known_ids": ctx.known_ids | guidance.keys()})
         draft, gap = await ask(brief({**state, "context": ctx}), config)
-        return {"context": ctx, "draft": draft, "writer_calls": 1, "gaps": [gap] if gap else []}
+        return {"context": ctx, "draft": draft, "writer_calls": 1, "gaps": [*recalled.gaps, *([gap] if gap else [])]}
 
     async def validate(state: DocumentState) -> dict[str, Any]:
         draft = state.get("draft")

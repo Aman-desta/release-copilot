@@ -723,6 +723,32 @@ the rollback plan cite `[memory:<key>]`, and a second bootstrap skips CHG0030012
 system prompt, the task and the latest whole tool turns that fit the worker's `context_tokens`, and replaces the
 rest with a one-line note of the calls made. The worker's state still has every message.
 
+## 11h. The knowledge base: the rules the decision rests on (P3)
+
+**Code:** `knowledge/chunking.py`, `knowledge/store.py`, `knowledge/search.py`, `knowledge/ingest.py`,
+`knowledge/guidance.py`. **Why:** design doc D64–D67.
+
+With `build_supervisor(..., knowledge=kb)` no node is added: the `risk` node and the document's `write` node
+retrieve from it. The knowledge base is `PostgresKnowledgeBase` (`knowledge_chunks`, migration 0004) in production
+and `InMemoryKnowledgeBase` in tests; `make ingest` fills it from `knowledge/`.
+
+```mermaid
+flowchart LR
+    MD["knowledge/*.md<br/>(front matter)"] --> CH["chunk_markdown:<br/>a chunk per section,<br/>breadcrumb + text"]
+    CH --> KB[("knowledge_chunks<br/>tsvector + vector")]
+    Q["query"] --> FT["full text (any word)<br/>ts_rank_cd"] & VS["vector<br/>cosine"]
+    KB --> FT & VS
+    FT --> RRF["RRF: sum 1/(60+rank)<br/>collapse to sections"]
+    VS --> RRF
+    RRF --> RK["risk: one query per fired rule,<br/>rationale must cite [policy:...]"]
+    RRF --> WR["write: the template's sections<br/>+ the risk's policy sections"]
+```
+
+**The acceptance path.** 2.4.0 has a migration, so `db-migration` fires. After the rules decide, the risk node asks
+"db migration: The release changes the database schema"; full text and vector both rank `Database migrations`
+first, so the brief lists `[policy:change-policy#database-migrations]` and the rationale must cite it (the code
+rationale does). The writer gets the same section, and may cite it in the deployment notes.
+
 ---
 
 ## 12. Cheat sheet: one run in nine lines
@@ -734,5 +760,5 @@ rest with a one-line note of the calls made. The worker's state still has every 
 5. The `reports` reducer merges them, and `review` runs once.
 6. Only when a finding is severe does a model propose follow-ups; **code** accepts at most two, about collected evidence.
 7. `finalize` verifies citations, sorts findings, and applies the **policy** to the gaps to get the coverage.
-8. With a change policy, the **risk** step decides tier and decision by rules, then a model explains it (checked). With a document store, the **document** step writes, validates every citation, revises once, stores and publishes the draft. Then the change request, the approval (which may wait for days), and the **deployment**: plan, swap, watch, roll back on a breach, close the change. With memory, lessons from past releases are recalled before the risk step and cited by the rationale and the plan, and a failed deployment becomes a new lesson.
+8. With a change policy, the **risk** step decides tier and decision by rules, then a model explains it (checked). With a document store, the **document** step writes, validates every citation, revises once, stores and publishes the draft. Then the change request, the approval (which may wait for days), and the **deployment**: plan, swap, watch, roll back on a breach, close the change. With memory, lessons from past releases are recalled before the risk step and cited by the rationale and the plan, and a failed deployment becomes a new lesson. With a knowledge base, the risk rationale cites the policy section behind each rule that fired, and the writer follows the template.
 9. Everything that went wrong is a gap with a reason; only bugs raise.

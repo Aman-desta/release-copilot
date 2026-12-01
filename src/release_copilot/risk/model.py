@@ -5,6 +5,7 @@ from typing import Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field
 
 from release_copilot.evidence.model import EvidenceGap
+from release_copilot.knowledge.model import RetrievedSection
 
 Tier = Literal["low", "moderate", "high", "very_high"]
 TIERS: tuple[Tier, ...] = get_args(Tier)
@@ -50,4 +51,5 @@ class RiskAssessment(_Frozen):
     rationale_problems: tuple[str, ...] = ()  # why the model's rationale was not used
     model_tier: Tier | None = None  # the model's own view of the tier: recorded for reviewers and evals, never used
     lessons: tuple[str, ...] = ()  # P2: the memory ids the rationale was given (and had to cite)
+    policy_sections: tuple[RetrievedSection, ...] = ()  # P3: the policy sections the rationale was given (and had to cite)
     gaps: tuple[EvidenceGap, ...] = ()

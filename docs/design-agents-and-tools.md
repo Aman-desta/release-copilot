@@ -869,6 +869,53 @@ the system prompt and the task stay, then the latest whole tool turns that fit `
 summarised by code (the tool calls made), with no model call. The state keeps every message, so the report still
 reads all the evidence.
 
+### D64. The policy lives in Markdown, chunked by heading, cited by section (P3)
+
+**What.** The change-management policy, the release-document template and the runbooks are Markdown in
+`knowledge/`, each with front matter (`id`, `kind`, `title`, `version`). `chunk_markdown` (`knowledge/chunking.py`)
+makes one chunk per section (headings `#` to `###`), with the section's breadcrumb (`Change management policy >
+Database migrations`) embedded with its text; only a section over 1,200 characters is split, at paragraph breaks,
+into parts that share its id. A section is cited as `policy:<doc>#<slug of its heading>`; two headings with the same
+slug in one file are refused at ingestion.
+
+**Why.** A reader cites a rule, and a rule is a section: a fixed-size window splits a rule from its exception and
+makes "characters 2400 to 3600" the citation. The breadcrumb puts the topic into a chunk that never names it.
+The id is the heading, not a position, so adding a section above doesn't move every citation below it; renaming a
+heading does change its id, which is the honest result (the section changed).
+
+### D65. Hybrid search, fused by rank (P3)
+
+**What.** `hybrid_search` (`knowledge/search.py`) runs Postgres full text (a generated `tsvector`, the heading
+weighted above the text, `ts_rank_cd`) and a pgvector cosine search, 20 candidates each, and fuses them with
+reciprocal rank fusion: `sum(1 / (60 + rank))`. Chunks then collapse to sections (a section scores as its best
+part). The full-text query matches **any** word (`a or b or c`), not all of them.
+
+**Why.** Full text finds the policy's exact words (EF Core, `CONCURRENTLY`, a rule id); a vector finds the section
+that says the same thing differently. Their scores have unrelated scales, so adding them needs per-corpus tuning;
+ranks don't. AND-semantics (`plainto_tsquery`) returns nothing for most questions. No ANN index: a few hundred
+chunks are scanned exactly in a millisecond, with perfect recall, and the column doesn't need a fixed size.
+
+### D66. Retrieval explains the decision; it never makes it (P3)
+
+**What.** The risk node retrieves after `evaluate_policy` has decided: one query per rule that fired (its id and
+reason), over policy documents, the best section each, at most `max_policy_sections`. The rationale must cite each
+one (`[policy:...]`), like lessons (D62); the code rationale cites them too. The writer gets the template's
+description of each document section plus the risk's policy sections; their ids become citable, not required.
+
+**Why.** The rules are code and the CAB approves them (`change_policy.yaml`); the Markdown is their human-readable
+form. A retrieved section that could change a tier would make the decision depend on search ranking. Citing it
+shows the board which written rule each part of the decision rests on.
+
+### D67. Ingestion is idempotent and embeds only what changed (P3)
+
+**What.** `ingest_directory` hashes each file; an unchanged file is skipped without embedding, a changed one has all
+its chunks replaced in one transaction, and a file that is gone is removed. Every file is parsed and chunked
+before anything is written, so a broken file (bad front matter, a duplicate slug, two files with one id) changes
+nothing. `make ingest` runs it.
+
+**Why.** Embeddings cost money and time, and policy edits are small and frequent. Replacing a document's chunks as a
+whole means a renamed or deleted section can't linger and be cited after it no longer exists.
+
 ---
 
 ## 5. Known limitations and follow-ups
@@ -927,6 +974,13 @@ reads all the evidence.
 | Only failed changes teach; team preferences have a namespace but nothing writes it | The story's lessons are incidents | A "remember this" command from the CAB or the team channel |
 | Recall runs once per run, before the risk step; a lesson learned by a parallel run of another release isn't seen until the next run | Releases of one service don't run in parallel (P1's lock) | Recall again in `deploy_prepare`, if releases of a service overlap |
 | The prebuilt (Jira) worker doesn't compact its conversation | Its loop is short (a few tickets) | langchain's summarization middleware, or the same `compact_messages` as a `before_model` hook |
+| The 10 labelled queries are a smoke test, measured with keyword embeddings | They pass on both stores, including Postgres full text; the real embeddings model is untested | O2/O3: a larger labelled set (recall@3, MRR), run against the production embeddings |
+| Retrieval returns the best section per rule even when nothing is relevant (RRF has no threshold) | Every rule in the policy has a section; a rule without one gets its nearest neighbour, which the rationale then cites | A minimum full-text match or similarity per hit, or a `policy_section` per rule in the YAML |
+| A section id is its heading's slug: renaming a heading breaks older citations | Old documents and change requests keep their text; the id names what the section was called | Keep an alias list in the front matter (`aliases: old-slug`) |
+| The in-memory full text is BM25 with a crude stemmer, not Postgres' ranking | Both are tested against the same labelled queries | Run the retrieval tests against Postgres in CI (they skip without a database) |
+| No vector index: every vector search is an exact scan | A few hundred chunks; a millisecond | An HNSW index (with a fixed `vector(n)`) past tens of thousands of chunks |
+| The knowledge files are trusted (internal, reviewed in pull requests) and not redacted | They are written by the platform team, not by users | G1: run the sanitizer at ingestion if other teams contribute documents |
+| The writer may cite policy sections but isn't required to | The story's acceptance is the risk rationale; requiring citations in every section would reject good documents | Require the deployment section to cite the migration policy when the release has migrations |
 
 ## 6. Glossary
 

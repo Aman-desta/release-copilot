@@ -16,7 +16,7 @@ target_metadata = None  # hand-written migrations: no SQLAlchemy models, so no a
 LIBRARY_TABLES = {"checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations", "store", "store_vectors", "store_migrations", "vector_migrations"}
 
 
-def include_object(obj, name, type_, reflected, compare_to):  # noqa: ANN001
+def include_object(obj, name, type_, reflected, compare_to):
     return not (type_ == "table" and name in LIBRARY_TABLES)
 
 

@@ -106,3 +106,11 @@ memory:
   half_life_days: 180         # a lesson not seen again for 6 months counts half
   ttl_days: 730               # not seen again for 2 years: forgotten (prune)
   min_weight: 0.2             # decayed confidence below this: not recalled
+
+# --- knowledge (P3): policy, template and runbook sections the nodes retrieve and cite --------------------------
+# The risk rationale cites the policy sections behind the rules that fired, as policy:<doc>#<section>.
+knowledge:
+  pool: 20                  # candidates from each search (full text, vector) before fusion
+  rrf_k: 60                 # reciprocal rank fusion: score = sum of 1 / (rrf_k + rank)
+  per_rule: 1               # policy sections retrieved for each rule that fired
+  max_policy_sections: 4    # at most this many per risk assessment

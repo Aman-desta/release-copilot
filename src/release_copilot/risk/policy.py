@@ -23,6 +23,10 @@ no new approval.
 **What memory keeps and recalls** is policy too (``memory``, P2): how similar two lessons must be to count as one,
 how many lessons a run recalls and how relevant they must be, and how fast an old lesson loses weight. Lessons
 inform the rationale and the rollback plan; they never change a tier or a decision (the rules above do).
+
+**What the nodes read from the knowledge base** too (``knowledge``, P3): how many candidates each search returns
+before fusion, the fusion constant, and how many policy sections a risk assessment cites. Like lessons, retrieved
+policy text explains a decision; it never makes one.
 """
 
 import hashlib
@@ -195,6 +199,15 @@ class MemoryPolicy(_Frozen):
         return self
 
 
+class KnowledgePolicy(_Frozen):
+    """How the risk and writer nodes retrieve policy, template and runbook sections (P3)."""
+
+    pool: int = Field(default=20, ge=1, le=200, description="Candidates from each search (full text, vector) before fusion.")
+    rrf_k: int = Field(default=60, ge=1, description="Reciprocal rank fusion's constant: higher flattens the head of each list.")
+    per_rule: int = Field(default=1, ge=1, le=5, description="Policy sections retrieved for each rule that fired.")
+    max_policy_sections: int = Field(default=4, ge=1, le=10, description="At most this many policy sections per risk assessment.")
+
+
 class ChangePolicy(_Frozen):
     version: str
     block_min_tier: Tier = "high"  # a blocked release is at least this risky
@@ -203,6 +216,7 @@ class ChangePolicy(_Frozen):
     approvals: ApprovalPolicy = Field(default_factory=ApprovalPolicy)
     deployment: DeployPolicy = Field(default_factory=DeployPolicy)
     memory: MemoryPolicy = Field(default_factory=MemoryPolicy)
+    knowledge: KnowledgePolicy = Field(default_factory=KnowledgePolicy)
 
     @model_validator(mode="after")
     def _check(self) -> "ChangePolicy":

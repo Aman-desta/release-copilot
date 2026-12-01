@@ -13,6 +13,8 @@
     uv run python -m release_copilot.review --durable --document --change --approvals --deploy --scenario failed_deploy  # A8
     uv run python -m release_copilot.memory bootstrap                            # P2: learn from past failed changes
     uv run python -m release_copilot.review --durable --document --change --approvals --deploy --memory  # P2: cite them
+    uv run python -m release_copilot.knowledge ingest                            # P3: embed knowledge/
+    uv run python -m release_copilot.review --durable --document --knowledge     # P3: cite the policy sections
 
 With the mocks running (``make up``) and the tracing backends (``make obs-up``), it prints the trace id: the same
 trace in Phoenix and Langfuse. ``--scenario`` sends ``X-Mock-Scenario`` with every request (refused in production).
@@ -57,6 +59,7 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--approvals", action="store_true", help="with --change: ask the tier's approvers and wait for them (A7)")
     parser.add_argument("--deploy", action="store_true", help="with --approvals: once approved, swap, watch and roll back on a breach (A8)")
     parser.add_argument("--memory", action="store_true", help="with --durable: recall lessons for the risk and the rollback plan, learn from a failed deployment (P2)")
+    parser.add_argument("--knowledge", action="store_true", help="with --durable: the risk rationale and the writer retrieve and cite policy and template sections (P3)")
     parser.add_argument("--wake", action="store_true", help="wake the release's waiting run (the SLA timer): it re-reads the approvals. Add --deploy and --memory if the run was started with them")
     args = parser.parse_args()
     if args.change and not args.document:
@@ -69,6 +72,8 @@ def _args() -> argparse.Namespace:
         parser.error("--deploy needs --approvals: only an approved change is deployed")
     if args.memory and not args.durable:
         parser.error("--memory needs --durable: the lessons live in Postgres")
+    if args.knowledge and not args.durable:
+        parser.error("--knowledge needs --durable: the knowledge base lives in Postgres")
     if args.wake:
         args.durable = args.document = args.change = args.approvals = True  # the graph the waiting run was built with
     return args
@@ -103,6 +108,8 @@ async def main() -> None:
         print(f"risk: {risk.decision}, tier {risk.tier} (score {risk.score}); rationale by {risk.rationale_source}")
         for b in risk.blockers:
             print(f"  blocker {b.rule_id}: {', '.join(b.evidence_ids)}")
+        for section in risk.policy_sections:
+            print(f"  policy [{section.id}] {section.heading}")
     if (doc := result.document) is not None:
         version = f" v{doc.record.version}" if doc.record else ""
         print(f"document: {doc.status}{version} after {doc.writer_calls} writer call(s)" + (f", draft {doc.release.url}" if doc.release else ""))
@@ -153,12 +160,12 @@ async def main() -> None:
 
 async def _durable(args: argparse.Namespace, settings: Settings, identity: ReleaseIdentity) -> SupervisorRun | None:
     """P1: the run goes through ``run_release`` (or ``replay``) on Postgres. None when nothing ran."""
-    embeddings = get_embeddings() if args.memory else None
+    embeddings = get_embeddings() if args.memory or args.knowledge else None
     async with open_persistence(settings, embeddings=embeddings) as p, Toolbox.from_settings(settings) as box:
         graph = build_supervisor(
             box, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy(),
             change_requests=args.change, approvals=args.approvals, deployments=args.deploy,
-            memory=p.store if args.memory else None,
+            memory=p.store if args.memory else None, knowledge=p.knowledge if args.knowledge else None,
         )
         if args.history:
             latest = await p.runs.latest(identity.correlation_id)

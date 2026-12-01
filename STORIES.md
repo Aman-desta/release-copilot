@@ -16,8 +16,8 @@ Each story's status goes at the end of its `###` heading line: *(none)* = open �
 
 | Status | Stories |
 |---|---|
-| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2 |
-| Next up | P3 |
+| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2, P3 |
+| Next up | G1 |
 
 **Suggested order:** F2, F3, T1, T2, T3, T4, T5 → A1, A2, A3 (first end-to-end run) → O1 (trace everything from here on) →
 A4, A5, P1, A6, A7, A8 → P2, P3 → G1, G2 → O2, O3, O4 → M1, M2 → S1, S2, S3 → X1, X2.
@@ -250,7 +250,7 @@ effects; every ServiceNow, GitHub or Azure write has an audit row.
 
 **Acceptance:** after bootstrapping from CHG0030012, the 2.4.0 rollback plan cites the 2.3.0 migration-lock lesson; re-running bootstrap creates no duplicates.
 
-### P3 [P1, M] Policy and template RAG (pgvector)
+### P3 [P1, M] Policy and template RAG (pgvector) ✅ Done
 - Ingest the change-management policy, release-document template and runbooks (Markdown in `knowledge/`) into a
   pgvector table: heading-aware chunking, metadata, hybrid search (Postgres FTS + vector, merged with RRF).
 - The writer and risk nodes retrieve the policy sections they rely on and cite them (`policy:<doc>#<section>`).
