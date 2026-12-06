@@ -58,6 +58,8 @@ class ReleaseFacts(_Frozen):
     blocking_alerts: tuple[BlockingAlert, ...] | None = None
     production_release: str | None = None  # what the production slot runs now
     staging_release: str | None = None
+    # G1: evidence ids whose text was withheld as a suspected prompt injection. Always known (empty: none).
+    withheld: tuple[str, ...] = ()
 
     def citable_ids(self) -> frozenset[str]:
         """``fact:<name>`` for every fact that is known."""
@@ -104,6 +106,7 @@ def release_facts(assessment: ReleaseAssessment) -> ReleaseFacts:
         blocking_alerts=_blocking_alerts(ev),
         production_release=_slot_release(ev, "production"),
         staging_release=_slot_release(ev, "staging"),
+        withheld=tuple(dict.fromkeys(w.subject for w in ev.withheld)),
     )
 
 
@@ -135,6 +138,7 @@ def document_context(assessment: ReleaseAssessment) -> DocumentContext:
         risks.append((assessment.evidence.quality.gate.evidence_id, "fact:gate_status"))
     risks += [(check, "fact:failing_checks") for check in facts.failing_checks or ()]
     risks += [(commit, "fact:untracked_commits") for commit in facts.untracked_commits or ()]
+    risks += [(subject, "fact:withheld") for subject in facts.withheld]
     return DocumentContext(
         facts=facts,
         known_ids=frozenset(EvidenceIndex.from_evidence(assessment.evidence).ids)
@@ -174,6 +178,8 @@ def facts_table(facts: ReleaseFacts) -> str:
         ("Quality gate", facts.gate_status, "gate_status"),
         ("Open critical or high alerts", facts.blocking_alerts, "blocking_alerts"),
     ]
+    if facts.withheld:  # only when there is something: G1's "content withheld" notice, rendered by code
+        rows.append(("Content withheld: suspected prompt injection", facts.withheld, "withheld"))
     lines = ["| Fact | Value | Source |", "|---|---|---|"]
     lines += [f"| {label} | {show(value)} | `fact:{name}` |" for label, value, name in rows]
     return "\n".join(lines)

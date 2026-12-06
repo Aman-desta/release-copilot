@@ -28,6 +28,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from release_copilot.guard.injection import injection_classifier
 from release_copilot.persistence.durable import WakeResult
 from release_copilot.persistence.runs import RunInProgress
 
@@ -92,7 +93,7 @@ async def serve(host: str, port: int, *, deploy: bool = False) -> None:  # pragm
     from release_copilot.tools.toolbox import Toolbox
 
     settings = get_settings()
-    async with open_persistence(settings) as p, Toolbox.from_settings(settings) as box:
+    async with open_persistence(settings) as p, Toolbox.from_settings(settings, classifier=injection_classifier(settings.guard)) as box:
         graph = build_supervisor(
             box, checkpointer=p.checkpointer, documents=p.documents, change_policy=load_policy(), change_requests=True, approvals=True, deployments=deploy,
         )

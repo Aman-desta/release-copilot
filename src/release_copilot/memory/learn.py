@@ -31,6 +31,8 @@ from release_copilot.agents.assessment import ReleaseAssessment
 from release_copilot.agents.budget import BudgetExceeded
 from release_copilot.deploy.plan import migration_files
 from release_copilot.evidence.model import EvidenceGap
+from release_copilot.guard.model import WITHHELD_TEXT
+from release_copilot.guard.sanitizer import Sanitizer
 from release_copilot.integrations.models import ChangeRequest
 from release_copilot.integrations.servicenow import Q, ServiceNowClient
 from release_copilot.memory import store as memory_store
@@ -101,6 +103,8 @@ async def learn_from_change(
     model call; if the ledger write was lost, ``remember`` still finds the lesson's source and writes nothing."""
     if cr.state != CLOSED or cr.close_code != "unsuccessful" or not cr.close_notes.strip():
         return LearnResult(status="skipped", source_cr=cr.number, reason=f"{cr.number} is not a closed, unsuccessful change with notes")
+    if WITHHELD_TEXT in (cr.close_notes, cr.short_description):  # G1: a poisoned note never becomes a lesson
+        return LearnResult(status="skipped", source_cr=cr.number, reason=f"{cr.number}'s notes were withheld as a suspected prompt injection")
     if await store.aget(sources_namespace(service), cr.number) is not None:
         return LearnResult(status="skipped", source_cr=cr.number, reason=f"{cr.number} was already learned from")
     draft = await extract_lesson(model, cr, redact, config)
@@ -124,16 +128,21 @@ async def bootstrap(
     policy: MemoryPolicy,
     now: datetime,
     redact: Redactor = basic_redact,
+    sanitizer: Sanitizer | None = None,
 ) -> list[LearnResult]:
-    """Learn from the service's historical changes (its CMDB item's closed, unsuccessful ones), oldest first."""
+    """Learn from the service's historical changes (its CMDB item's closed, unsuccessful ones), oldest first.
+
+    Other teams wrote those notes: with a ``sanitizer`` (G1) each change is sanitized first, so a note that tries
+    to instruct a model is withheld and skipped instead of becoming a lesson every later release would recall."""
     ci = await snow.get_ci(service)
     if ci is None:
         raise LookupError(f"{service} has no configuration item in ServiceNow")
     query = Q().eq("cmdb_ci", ci.sys_id).eq("state", CLOSED).eq("close_code", "unsuccessful").order_by("sys_created_on")
-    return [
-        await learn_from_change(store, model, cr, service=service, policy=policy, now=now, redact=redact)
-        for cr in await snow.find_changes(query)
-    ]
+    changes = await snow.find_changes(query)
+    if sanitizer is not None:
+        changes, _ = await sanitizer.sanitize(changes)
+        redact = sanitizer.redact
+    return [await learn_from_change(store, model, cr, service=service, policy=policy, now=now, redact=redact) for cr in changes]
 
 
 def recall_query(assessment: ReleaseAssessment) -> str:

@@ -12,9 +12,18 @@ from langchain_core.messages import ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from release_copilot.config import get_settings
+from release_copilot.guard.spotlight import unwrap
 from release_copilot.integrations.models import ChangedFile
 from release_copilot.tools import azure, github, servicenow, sonar
-from release_copilot.tools.base import ToolArgs, ToolPayload, View, _dump, count_tokens, fit_to_budget, make_tool
+from release_copilot.tools.base import (
+    ToolArgs,
+    ToolPayload,
+    View,
+    _dump,
+    count_tokens,
+    fit_to_budget,
+    make_tool,
+)
 from release_copilot.tools.toolbox import Toolbox
 from tests.integrations_support import Mocks, RewritingTransport
 
@@ -41,7 +50,9 @@ async def call(tool, **args) -> ToolMessage:
 
 
 def content(msg: ToolMessage) -> dict[str, Any]:
-    return json.loads(msg.content)
+    """The JSON inside the tool message's spotlight block (G1; the block is tested in test_guard). Invalid-argument
+    errors are the framework's own text, not spotlighted: ``unwrap`` leaves them as they are."""
+    return json.loads(unwrap(msg.content))
 
 
 def _is_id_key(key: str) -> bool:

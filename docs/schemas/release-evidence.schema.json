@@ -1390,6 +1390,38 @@
         }
       },
       "type": "object"
+    },
+    "Withheld": {
+      "additionalProperties": false,
+      "description": "A field withheld as a suspected prompt injection: kept out of every prompt, shown in the document.",
+      "properties": {
+        "classifier": {
+          "default": "heuristics",
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "signals": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "field",
+        "score"
+      ],
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -1449,6 +1481,13 @@
       "default": {
         "issues": null
       }
+    },
+    "withheld": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Withheld"
+      },
+      "type": "array"
     }
   },
   "required": [

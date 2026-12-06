@@ -15,6 +15,7 @@ import asyncio
 
 from release_copilot.approvals.flow import utc_now
 from release_copilot.config import get_settings
+from release_copilot.guard.injection import injection_classifier
 from release_copilot.llm import get_chat_model, get_embeddings
 from release_copilot.memory.learn import bootstrap
 from release_copilot.memory.store import forget, list_lessons, prune
@@ -54,8 +55,8 @@ async def main() -> None:
             removed = await prune(p.store, args.service, policy, utc_now())
             print(f"pruned {len(removed)} lesson(s): {', '.join(removed) or '-'}")
         else:
-            async with Toolbox.from_settings(settings) as box:
-                results = await bootstrap(p.store, box.servicenow, get_chat_model("writer"), service=args.service, policy=policy, now=utc_now())
+            async with Toolbox.from_settings(settings, classifier=injection_classifier(settings.guard)) as box:
+                results = await bootstrap(p.store, box.servicenow, get_chat_model("writer"), service=args.service, policy=policy, now=utc_now(), sanitizer=box.sanitizer)
             for r in results:
                 print(f"{r.source_cr}: {r.status}: {r.reason}")
             print(f"{len(results)} failed change(s) read for {args.service}")

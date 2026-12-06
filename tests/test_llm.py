@@ -38,7 +38,7 @@ def load() -> Settings:
 
 def test_role_defaults(app_env):
     llm = load().llm
-    assert ROLES == ("supervisor", "worker", "writer", "judge")
+    assert ROLES == ("supervisor", "worker", "writer", "judge", "guard")
     assert llm.provider == "openai"
     assert llm.judge.model != llm.writer.model
     assert llm.judge.temperature in (None, 0)  # judges are deterministic (None = provider default, for reasoning models)

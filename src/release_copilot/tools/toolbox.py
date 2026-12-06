@@ -17,6 +17,8 @@ import httpx
 from langchain_core.tools import BaseTool
 
 from release_copilot.config import Settings, get_settings
+from release_copilot.guard.injection import InjectionClassifier
+from release_copilot.guard.sanitizer import Sanitizer
 from release_copilot.integrations import clients
 from release_copilot.integrations.azure import AzureAppServiceClient
 from release_copilot.integrations.github import GitHubClient
@@ -38,10 +40,20 @@ class Toolbox:
     azure: AzureAppServiceClient
     servicenow: ServiceNowClient
     notifiers: list[Notifier] = field(default_factory=list)  # Teams/Slack: not tools, the approval step's cards (A7)
+    # G1: every tool result and the collected evidence pass it. Regexes and heuristics unless built from settings.
+    sanitizer: Sanitizer = field(default_factory=Sanitizer)
     _built: list[BaseTool] | None = field(default=None, repr=False)
 
     @classmethod
-    def from_settings(cls, settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None) -> "Toolbox":
+    def from_settings(
+        cls,
+        settings: Settings | None = None,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        classifier: InjectionClassifier | None = None,
+    ) -> "Toolbox":
+        """The clients from settings, and the sanitizer from ``settings.guard``. ``classifier`` is the injection
+        classifier (a model, so the caller builds it: ``LlmInjectionClassifier(get_chat_model("guard"))``)."""
         s = settings or get_settings()
         return cls(
             settings=s,
@@ -51,6 +63,7 @@ class Toolbox:
             azure=clients.azure_client(s, transport=transport),
             servicenow=clients.servicenow_client(s, transport=transport),
             notifiers=clients.notifiers(s, transport=transport),
+            sanitizer=Sanitizer.from_settings(s.guard, classifier=classifier),
         )
 
     async def aclose(self) -> None:

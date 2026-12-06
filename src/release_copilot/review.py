@@ -15,6 +15,7 @@
     uv run python -m release_copilot.review --durable --document --change --approvals --deploy --memory  # P2: cite them
     uv run python -m release_copilot.knowledge ingest                            # P3: embed knowledge/
     uv run python -m release_copilot.review --durable --document --knowledge     # P3: cite the policy sections
+    uv run python -m release_copilot.review --scenario prompt_injection --document  # G1: PAY-109's text is withheld
 
 With the mocks running (``make up``) and the tracing backends (``make obs-up``), it prints the trace id: the same
 trace in Phoenix and Langfuse. ``--scenario`` sends ``X-Mock-Scenario`` with every request (refused in production).
@@ -34,6 +35,8 @@ from release_copilot.agents.workers import span_names
 from release_copilot.config import Settings, get_settings
 from release_copilot.documents.store import PostgresDocumentStore
 from release_copilot.evidence.model import ReleaseIdentity
+from release_copilot.guard.injection import injection_classifier
+from release_copilot.guard.sanitizer import Sanitizer
 from release_copilot.llm import get_embeddings
 from release_copilot.observability.tracing import configure_tracing
 from release_copilot.persistence.durable import run_release, wake_release
@@ -83,7 +86,10 @@ async def main() -> None:
     args = _args()
     settings = get_settings()
     agents, tools = span_names()
-    tracing = configure_tracing(settings.tracing, env=settings.env, agents=agents, tools=tools, set_global=True)
+    # G1: trace content goes through the same PII detectors as the data itself (a second layer: tools and evidence
+    # are already sanitized where the data enters).
+    redact = Sanitizer.from_settings(settings.guard).redact
+    tracing = configure_tracing(settings.tracing, env=settings.env, agents=agents, tools=tools, redact=redact, set_global=True)
     identity = ReleaseIdentity(service=args.service, version=args.version, previous_version=args.previous)
     run_id = args.run_id or f"run-{uuid.uuid4().hex[:12]}"
     try:
@@ -93,7 +99,7 @@ async def main() -> None:
                 return
             run_id = result.assessment.run.run_id
         else:
-            async with Toolbox.from_settings(settings) as box:
+            async with Toolbox.from_settings(settings, classifier=injection_classifier(settings.guard)) as box:
                 store = PostgresDocumentStore(settings.database_conninfo(), settings.db_schema) if args.document else None
                 result = await run_supervisor(build_supervisor(box, documents=store, change_policy=load_policy(), change_requests=args.change), identity, run_id=run_id, scenario=args.scenario)
     finally:
@@ -104,6 +110,8 @@ async def main() -> None:
     print(f"run {run_id}: coverage {a.coverage.status}, {len(a.findings)} findings, {len(a.all_gaps())} gaps")
     for f in a.findings:
         print(f"  [{f.finding.severity}] {f.worker}: {f.finding.title}{'' if f.verified else '  (unverified)'}")
+    for w in a.evidence.withheld:
+        print(f"  withheld {w.subject} {w.field}: suspected prompt injection (score {w.score:.2f}, {w.classifier}; {', '.join(w.signals) or 'no signals'})")
     if (risk := result.risk) is not None:
         print(f"risk: {risk.decision}, tier {risk.tier} (score {risk.score}); rationale by {risk.rationale_source}")
         for b in risk.blockers:
@@ -161,7 +169,8 @@ async def main() -> None:
 async def _durable(args: argparse.Namespace, settings: Settings, identity: ReleaseIdentity) -> SupervisorRun | None:
     """P1: the run goes through ``run_release`` (or ``replay``) on Postgres. None when nothing ran."""
     embeddings = get_embeddings() if args.memory or args.knowledge else None
-    async with open_persistence(settings, embeddings=embeddings) as p, Toolbox.from_settings(settings) as box:
+    classifier = injection_classifier(settings.guard)
+    async with open_persistence(settings, embeddings=embeddings) as p, Toolbox.from_settings(settings, classifier=classifier) as box:
         graph = build_supervisor(
             box, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy(),
             change_requests=args.change, approvals=args.approvals, deployments=args.deploy,

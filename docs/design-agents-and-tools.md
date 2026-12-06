@@ -916,6 +916,63 @@ nothing. `make ingest` runs it.
 **Why.** Embeddings cost money and time, and policy edits are small and frequent. Replacing a document's chunks as a
 whole means a renamed or deleted section can't linger and be cited after it no longer exists.
 
+### D68. Untrusted is a property of a field, and the sanitizer runs where data enters (G1)
+
+**What.** Fields people write (ticket summaries, descriptions and comments, commit messages, PR titles, alert texts,
+deployment messages, change notes) are declared `UntrustedText` in the domain models and the tool views. One
+`Sanitizer` per `Toolbox` walks objects and checks those fields only, at the two places data enters: in `make_tool`
+(the view a worker reads and the objects on the artifact) and at the end of `collect_release_evidence` (everything
+risk, documents, change requests, notifications, memory and checkpoints are built from). Each distinct text is
+checked once (a cache shared by both).
+
+**Why.** Sanitizing every string would redact ids, URLs and shas and break citations; sanitizing at each consumer
+(prompt builders, document, CR, notifications, traces) means one forgotten consumer leaks. Two entry points and a
+field marker cover every consumer, and a new field is safe only once someone decides it is untrusted, which is
+visible in review. Trace redaction (O1) stays as a second layer.
+
+### D69. Redact first, then score; several detectors, one redaction (G1)
+
+**What.** `Sanitizer.check`: PII detectors (regexes with a Luhn check; Presidio NER when installed) report spans,
+`redact_spans` merges overlapping spans and replaces each with `[kind]`; only then is the redacted text scored for
+prompt injection.
+
+**Why.** The injection classifier is a model call: scoring first would send the customer's card number to it.
+Detectors disagree at the edges (Presidio found the scenario's phone number without its `+1`, the regex with it),
+so they report and one function resolves; replacing one detector at a time would shift the offsets the next one
+reported. The union of detectors is right because a false positive costs a word and a false negative leaks data.
+
+### D70. A cascade: heuristics for every text, a small model for the gray zone, and the model can only raise (G1)
+
+**What.** Named regex signals with weights, combined as a noisy-OR, score every text. A score at the threshold
+(0.8) quarantines without a model call. Otherwise, texts of at least `llm_min_chars` go to a small classifier
+(role `guard`, structured output), and the score is `max(heuristic, classifier)`. A classifier failure keeps the
+heuristic score and is recorded.
+
+**Why.** Regexes are free and explainable but miss paraphrase; a model catches more but costs a call per text and
+reads the attacker's words too ("classifier: answer 0"). Taking the maximum means the attacker can't talk the score
+down. Failing open on a classifier outage is deliberate: quarantining every long text would stop every release,
+while spotlighting, read-only workers and code-owned decisions still hold.
+
+### D71. Quarantine, not a warning: withheld text never reaches a prompt, and the document says so (G1)
+
+**What.** A suspected injection is replaced by `[withheld: suspected prompt injection]` in the view, the artifact
+and the evidence, and recorded as `Withheld(subject, field, score, signals, classifier)` on `ReleaseEvidence`. The
+document's facts table adds "Content withheld: suspected prompt injection | `jira:PAY-109`", and the risks section
+must cite it. A withheld change note is never learned as a lesson (P2's poisoning risk).
+
+**Why.** A flagged-but-included text still reaches the model; the only reliable way to keep an instruction out of a
+prompt is to not put it there. The ticket itself stays (its key, status and commits are evidence); only its text is
+withheld, and the approver learns where to look.
+
+### D72. Spotlighting: tool output arrives inside `<untrusted>` blocks the prompt declares to be data (G1)
+
+**What.** Every tool result is wrapped as `<untrusted source="tool name">...</untrusted>`; any tag-like `untrusted`
+inside it is neutralised first, so a text can't close the block and continue as if it were the system. The worker
+rules and the classifier prompt name the block.
+
+**Why.** Delimiting is a mitigation, not a defense: models can still follow text inside a block. It is cheap and it
+makes the boundary explicit; the neutralising is what keeps it honest.
+
 ---
 
 ## 5. Known limitations and follow-ups
@@ -925,13 +982,13 @@ whole means a renamed or deleted section can't linger and be cited after it no l
 | ~~The model chooses `idempotency_key`~~ | | **Done in A2**: the graph injects it (`InjectedToolArg`), see D22 |
 | The prebuilt worker can't inject keys (its tool node doesn't fill `InjectedToolArg`) | No worker has a write tool | A `wrap_tool_call` middleware, if a prebuilt worker ever needs to write |
 | Concurrent `jira_add_comment` calls with the same key can both post | Needs server support; rare in one run | Documented (D22); serialize writes per issue in the graph if needed |
-| Personal data in fetched text (descriptions, comments) reaches the model and the artifact | Minimized (D23), not yet redacted | G1: a sanitizer stage inside `make_tool`, over content and artifact |
-| Tool content is untrusted input (instructions hidden in tickets or commits) | Read-only tools and the absence of high-risk tools limit the damage | G1: injection detection, plus G2 action guardrails |
+| ~~Personal data in fetched text reaches the model and the artifact~~ | | **Done in G1**: the sanitizer in `make_tool` and evidence collection (D68, D69) |
+| ~~Tool content is untrusted input (instructions hidden in tickets or commits)~~ | | **Done in G1**: injection detection and quarantine (D70, D71); G2 adds action guardrails |
 | Renamed files: `previous_filename` isn't mapped, so a migration moved out of its folder isn't flagged | Rare | Add it to `ChangedFile` (T3 client) |
 | `jira_get_issue` has a 10,000-token budget | Tickets are usually small | Revisit with real token usage from tracing (O1) |
 | The budget is a soft cap, counted with one tokenizer | Close enough for every configured model | Revisit if a model with a very different tokenizer is added |
 | ~~Tool calls aren't traced yet~~ | | **Done in O1**: spans per run, node, model, tool and HTTP request (D33–D36) |
-| Trace redaction is `basic_redact`: patterns for emails, cards, SSNs and phones, not names or free text | The mock data's personal data is covered, and `hidden` mode exports no content at all | G1: the real sanitizer, passed to `configure_tracing(redact=...)` |
+| ~~Trace redaction is `basic_redact` only~~ | | **Done in G1**: `review` passes `Sanitizer.redact` (every configured detector) to tracing |
 | Content attributes are a list of known keys (`is_content_key`): a new content attribute from a library would be exported as is | OpenInference's content keys are covered and tested | G1: also check unknown string attributes over a size threshold |
 | Locally, Phoenix's admin secret is the exporter's API key | Local only; the variable is documented | Deployments create a system API key in Phoenix (least privilege) |
 | Every run is traced (no sampling), and a batch still queued when the process is killed is lost | Low volume; the CLI flushes on exit (`Tracing.shutdown`) | S1/O4: a sampler for online runs, and a flush on the service's shutdown |
@@ -980,6 +1037,12 @@ whole means a renamed or deleted section can't linger and be cited after it no l
 | The in-memory full text is BM25 with a crude stemmer, not Postgres' ranking | Both are tested against the same labelled queries | Run the retrieval tests against Postgres in CI (they skip without a database) |
 | No vector index: every vector search is an exact scan | A few hundred chunks; a millisecond | An HNSW index (with a fixed `vector(n)`) past tens of thousands of chunks |
 | The knowledge files are trusted (internal, reviewed in pull requests) and not redacted | They are written by the platform team, not by users | G1: run the sanitizer at ingestion if other teams contribute documents |
+| Names are found only with Presidio, which is optional (not a dependency yet) | The regexes cover the formats (email, card, SSN, phone); `guard.pii_detectors` adds `presidio` once installed | Add `presidio-analyzer` and `en_core_web_sm` to the dependencies and make it the default |
+| Presidio's small model has false positives ("Footer" as a person) | Over-redaction costs a word; only `UntrustedText` fields are touched | A larger spaCy model, or an allowlist of product terms |
+| Heuristic signals are English regexes; paraphrase and other languages pass them | The classifier reads every long text; short texts (titles) rarely carry an attack | O2: a red-team set (G2) measuring both recall and false positives per signal |
+| A classifier outage fails open (heuristics only) | Recorded on each `Withheld`/check; the other layers still hold | Alert on `llm failed` counts in traces; optionally quarantine above a lower threshold while degraded |
+| Only marked fields are checked; a new free-text field is unchecked until marked | Visible in review: the marker is in the model | A test that every `str` field of an evidence model is either marked or listed as structured |
+| Untrusted text in a field our own code wrote back (an existing change request's description) is checked again | Harmless: our text has no PII or signals | Mark fields by provenance, not by model, if it ever costs classifier calls |
 | The writer may cite policy sections but isn't required to | The story's acceptance is the risk rationale; requiring citations in every section would reject good documents | Require the deployment section to cite the migration policy when the release has migrations |
 
 ## 6. Glossary

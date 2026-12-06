@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from release_copilot.guard.model import Withheld
 from release_copilot.integrations.models import (
     AppServiceSlot,
     ChangeRequest,
@@ -195,6 +196,9 @@ class ReleaseEvidence(_Frozen):
     deploy: DeploySection = DeploySection()
     service: ServiceSection = ServiceSection()
     gaps: tuple[EvidenceGap, ...] = ()
+    # G1: untrusted fields replaced by "[withheld: suspected prompt injection]", by subject and field. Not gaps:
+    # the evidence is there, its text is just not fit to show a model. The document lists them.
+    withheld: tuple[Withheld, ...] = ()
 
     def gaps_for(self, section: str) -> tuple[EvidenceGap, ...]:
         """Gaps in ``section`` or below it: ``gaps_for("quality")`` includes quality.gate."""

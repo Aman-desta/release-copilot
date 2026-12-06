@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Annotated
 from langchain_core.tools import BaseTool
 from pydantic import Field
 
+from release_copilot.guard.model import UntrustedOptional, UntrustedText
 from release_copilot.integrations.servicenow import Q
 from release_copilot.tools.base import Evidence, ToolArgs, ToolPayload, View, make_tool
 
@@ -21,11 +22,11 @@ class ProfileArgs(ToolArgs):
 
 class ChangeView(View):
     id: str
-    summary: str
+    summary: UntrustedText
     state: str
     risk: str
     outcome: str | None = None  # close code: successful | unsuccessful | ...
-    notes: str | None = None
+    notes: UntrustedOptional = None
     planned_start: str | None = None
 
 
@@ -71,6 +72,6 @@ def build(box: "Toolbox") -> list[BaseTool]:
                 "Look up a service in the CMDB (business criticality, support group) and its recent change requests "
                 "with their outcomes and close notes. Past unsuccessful changes explain known risks."
             ),
-            args_schema=ProfileArgs, access="read", domain="servicenow",
+            args_schema=ProfileArgs, access="read", domain="servicenow", sanitizer=box.sanitizer,
         )
     ]

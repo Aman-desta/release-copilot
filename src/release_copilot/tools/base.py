@@ -11,6 +11,10 @@ Every tool built with ``make_tool``:
 - turns integration failures into ``{"ok": false, "error": {error_type, message, retryable}}`` the model can
   reason about. An unexpected vendor shape (``KeyError``, validation errors) becomes ``UnexpectedResponse``.
   Programming errors still raise: bugs must stay visible;
+- **sanitizes** (G1), when given a ``Sanitizer``: the ``UntrustedText`` fields of the view and of the objects are
+  redacted and checked for prompt injection before anything leaves the tool; withheld fields are listed on the
+  artifact. Error messages (which can quote vendor text) are redacted too. Every content string is then
+  **spotlighted**: wrapped in an ``<untrusted source="tool name">`` block the worker prompt declares to be data;
 - carries metadata: ``access`` (``read`` | ``write``) and ``domain`` (``jira``, ``github``, ...). Write tools must
   take an ``idempotency_key`` argument marked ``InjectedToolArg``; ``make_tool`` refuses to build one that doesn't.
   The model never sees or chooses the key: the graph injects it (``idempotency_key()``), derived from the run and the
@@ -27,6 +31,9 @@ import tiktoken
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from release_copilot.guard.model import Withheld
+from release_copilot.guard.sanitizer import Sanitizer
+from release_copilot.guard.spotlight import spotlight
 from release_copilot.integrations.errors import IntegrationError
 
 log = logging.getLogger(__name__)
@@ -74,6 +81,7 @@ class ToolArtifact:
     error: dict[str, Any] | None = None
     tokens: int = 0
     truncated: bool = False
+    withheld: list[Withheld] = field(default_factory=list)  # G1: fields kept from the model as suspected injections
 
 
 def count_tokens(text: str) -> int:
@@ -85,8 +93,9 @@ def _dump(value: Any) -> str:
 
 
 TRUNCATED_NOTE = "output was shortened to fit the token budget; narrow the request for more"
-# Tokens the envelope itself costs (worst case: with the truncation note), so data is fitted to what's left.
-_ENVELOPE_TOKENS = count_tokens(_dump({"ok": True, "data": None, "truncated": TRUNCATED_NOTE}))
+# Tokens the envelope itself costs (worst case: with the truncation note and the spotlight block around it), so
+# data is fitted to what's left.
+_ENVELOPE_TOKENS = count_tokens(spotlight(_dump({"ok": True, "data": None, "truncated": TRUNCATED_NOTE}), source="x" * 32))
 
 
 # ------------------------------------------------------------------------------------------- budgeting
@@ -177,7 +186,8 @@ def _validation_message(exc: Any) -> str:
 
 
 def tool_error(error_type: str, message: str, *, retryable: bool = False) -> str:
-    """Tool-message content for a call that never reached the tool (unknown tool, budget exhausted...)."""
+    """Tool-message content for a call that never reached the tool (unknown tool, budget exhausted...). Our own
+    text, so not spotlighted: the model should read it as the system's answer."""
     return _dump({"ok": False, "error": _error(error_type, message, retryable=retryable)})
 
 
@@ -202,34 +212,43 @@ def make_tool(
     access: Access,
     domain: str,
     budget: int = DEFAULT_BUDGET,
+    sanitizer: Sanitizer | None = None,
 ) -> BaseTool:
     """Wrap ``fn(args) -> ToolPayload`` as a LangChain tool (see the module docstring for the behaviour)."""
     if access == "write" and IDEMPOTENCY_ARG not in args_schema.model_fields:
         raise ValueError(f"write tool {name!r} must take an idempotency_key argument")
+
+    redact = sanitizer.redact if sanitizer is not None else (lambda text: text)
+
+    def failed(err: dict[str, Any]) -> tuple[str, ToolArtifact]:
+        content = spotlight(_dump({"ok": False, "error": err}), source=name)
+        return content, ToolArtifact(tool=name, ok=False, error=err, tokens=count_tokens(content))
 
     async def run(**kwargs: Any) -> tuple[str, ToolArtifact]:
         args = args_schema(**kwargs)
         try:
             payload = await fn(args)
         except IntegrationError as exc:
-            err = _error(type(exc).__name__, exc.message, retryable=exc.retryable, service=exc.service)
-            content = _dump({"ok": False, "error": err})
-            return content, ToolArtifact(tool=name, ok=False, error=err, tokens=count_tokens(content))
+            return failed(_error(type(exc).__name__, redact(exc.message), retryable=exc.retryable, service=exc.service))
         except (KeyError, ValidationError, TypeError, ValueError) as exc:
             # The vendor answered with a shape we don't understand. Log the detail; tell the model only the category.
-            log.warning("tool %s: unexpected response shape (%s: %s)", name, type(exc).__name__, exc)
-            err = _error("UnexpectedResponse", f"{domain} returned data in an unexpected format; this source is unavailable for now")
-            content = _dump({"ok": False, "error": err})
-            return content, ToolArtifact(tool=name, ok=False, error=err, tokens=count_tokens(content))
+            log.warning("tool %s: unexpected response shape (%s: %s)", name, type(exc).__name__, redact(str(exc)))
+            return failed(_error("UnexpectedResponse", f"{domain} returned data in an unexpected format; this source is unavailable for now"))
 
-        data = payload.view.model_dump(mode="json", exclude_none=True, exclude_defaults=False)
+        view, objects, withheld = payload.view, payload.objects, ()
+        if sanitizer is not None:
+            view, view_withheld = await sanitizer.sanitize(view)
+            objects, object_withheld = await sanitizer.sanitize(list(objects))
+            withheld = tuple({(w.subject, w.field): w for w in (*object_withheld, *view_withheld)}.values())
+        data = view.model_dump(mode="json", exclude_none=True, exclude_defaults=False)
         data, truncated = fit_to_budget(data, budget - _ENVELOPE_TOKENS)
         envelope: dict[str, Any] = {"ok": True, "data": data}
         if truncated:
             envelope["truncated"] = TRUNCATED_NOTE
-        content = _dump(envelope)
+        content = spotlight(_dump(envelope), source=name)
         artifact = ToolArtifact(
-            tool=name, ok=True, evidence=payload.evidence, objects=payload.objects, tokens=count_tokens(content), truncated=truncated
+            tool=name, ok=True, evidence=payload.evidence, objects=objects, tokens=count_tokens(content), truncated=truncated,
+            withheld=list(withheld),
         )
         return content, artifact
 

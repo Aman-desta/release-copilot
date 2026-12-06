@@ -23,8 +23,8 @@ from pydantic import SecretStr
 from release_copilot.config import LLMSettings, RoleModel, get_settings
 from release_copilot.llm.fake import FakeChatModel
 
-Role = Literal["supervisor", "worker", "writer", "judge"]
-ROLES: tuple[Role, ...] = ("supervisor", "worker", "writer", "judge")
+Role = Literal["supervisor", "worker", "writer", "judge", "guard"]
+ROLES: tuple[Role, ...] = ("supervisor", "worker", "writer", "judge", "guard")
 
 # Worth retrying on another model. Not 400/401/403/404: those are bugs or config errors a fallback would hide.
 TRANSIENT_ERRORS: tuple[type[BaseException], ...] = (

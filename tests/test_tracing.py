@@ -22,6 +22,7 @@ from pydantic import SecretStr
 
 from release_copilot.agents.workers import WORKERS, span_names
 from release_copilot.config import TracingSettings, load_settings
+from release_copilot.guard.sanitizer import Sanitizer
 from release_copilot.integrations.errors import UpstreamUnavailableError
 from release_copilot.integrations.http import ServiceClient
 from release_copilot.integrations.retry import RetryPolicy
@@ -350,12 +351,25 @@ async def run_pii_scenario(content: str) -> str:
         t.shutdown()
 
 
-async def test_raw_traces_would_leak_the_tickets_personal_data(mock_env):
+def without_sanitizer(monkeypatch) -> None:
+    monkeypatch.setattr(Sanitizer, "from_settings", classmethod(lambda cls, guard, classifier=None: cls.disabled()))
+
+
+async def test_raw_traces_would_leak_the_tickets_personal_data(mock_env, monkeypatch):
+    without_sanitizer(monkeypatch)  # G1 off: what tools return reaches the trace as it is
     exported = await run_pii_scenario("raw")
-    assert all(p in exported for p in PII)  # the test can see a leak: otherwise the next test proves nothing
+    assert all(p in exported for p in PII)  # the test can see a leak: otherwise the next tests prove nothing
 
 
-async def test_redacted_traces_leak_no_personal_data(mock_env):
+async def test_with_g1_even_raw_traces_carry_no_personal_data(mock_env):
+    """The sanitizer runs where the data enters (tools, evidence), so no prompt or tool output carries it:
+    trace redaction is now a second layer, not the only one."""
+    exported = await run_pii_scenario("raw")
+    assert not any(p in exported for p in PII) and "[email]" in exported
+
+
+async def test_redacted_traces_leak_no_personal_data(mock_env, monkeypatch):
+    without_sanitizer(monkeypatch)  # the trace redactor alone must be enough
     exported = await run_pii_scenario("redacted")
     assert not any(p in exported for p in PII)
     assert "[email]" in exported and "PAY-110" in exported  # redacted, not emptied: ids stay useful

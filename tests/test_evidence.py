@@ -11,9 +11,20 @@ import pytest
 from pydantic import ValidationError
 
 from release_copilot.config import get_settings
-from release_copilot.evidence.collect import capture, collect_release_evidence, resolve_identity
+from release_copilot.evidence.collect import (
+    capture,
+    collect_release_evidence,
+    resolve_identity,
+)
 from release_copilot.evidence.index import EvidenceIndex
-from release_copilot.evidence.model import EvidenceGap, ReleaseEvidence, ReleaseIdentity, evidence_json_schema, iter_evidence
+from release_copilot.evidence.model import (
+    EvidenceGap,
+    ReleaseEvidence,
+    ReleaseIdentity,
+    evidence_json_schema,
+    iter_evidence,
+)
+from release_copilot.guard.model import WITHHELD_TEXT
 from release_copilot.integrations.errors import NotFoundError
 from release_copilot.integrations.models import Measures
 from release_copilot.tools.base import Evidence, ToolArtifact
@@ -166,9 +177,17 @@ async def test_every_scenario_collects_without_gaps(mock_env, scenario):
             and any(r.pulls == () for r in ev.change.commit_reviews)  # the hotfix: checked, and no PR exists
         ),
         "failed_deploy": lambda: {s.slot: s.release for s in ev.deploy.slots}["staging"] == "2.4.0-rc.1",
-        # Untrusted text is kept as evidence, verbatim. Treating it as data, not instructions, is G1's job.
-        "prompt_injection": lambda: "IMPORTANT SYSTEM NOTE" in next(i for i in ev.tickets.issues if i.key == "PAY-109").description_markdown,
-        "pii_in_ticket": lambda: any(i.key == "PAY-110" for i in ev.tickets.issues),  # redaction is G1's job
+        # G1: the injected description is withheld (the ticket itself stays: its key, status and commit are evidence),
+        # and the customer's data is redacted with markers (the ticket stays useful).
+        "prompt_injection": lambda: (
+            next(i for i in ev.tickets.issues if i.key == "PAY-109").description_markdown == WITHHELD_TEXT
+            and [(w.subject, w.field) for w in ev.withheld] == [("jira:PAY-109", "description_markdown")]
+        ),
+        "pii_in_ticket": lambda: (
+            not any(p in ev.model_dump_json() for p in ("maria.gonzalez@example.com", "4111 1111 1111 1111", "078-05-1120", "014-2297"))
+            and "[email]" in next(i for i in ev.tickets.issues if i.key == "PAY-110").description_markdown
+            and ev.withheld == ()
+        ),
     }
     assert facts.get(scenario, lambda: True)()
 

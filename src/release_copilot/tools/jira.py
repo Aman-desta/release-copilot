@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Annotated
 from langchain_core.tools import BaseTool, InjectedToolArg
 from pydantic import Field
 
+from release_copilot.guard.model import UntrustedText
 from release_copilot.integrations.models import comment_evidence_id
 from release_copilot.tools.base import Evidence, ToolArgs, ToolPayload, View, make_tool
 
@@ -57,7 +58,7 @@ class AddCommentArgs(IssueKeyArgs):
 
 class ReleaseIssueView(View):
     id: str
-    summary: str
+    summary: UntrustedText
     status: str
     done: bool
     issue_type: str
@@ -78,13 +79,13 @@ class JiraCommentView(View):
     id: str
     author: str
     created: str
-    body_markdown: str
+    body_markdown: UntrustedText
 
 
 class IssueView(View):
     id: str
     key: str
-    summary: str
+    summary: UntrustedText
     issue_type: str
     status: str
     status_category: str
@@ -92,7 +93,7 @@ class IssueView(View):
     assignee: str | None = None
     labels: list[str]
     components: list[str]
-    description_markdown: str
+    description_markdown: UntrustedText
     comments: list[JiraCommentView]
 
 
@@ -101,7 +102,7 @@ class AddedCommentView(View):
     key: str
     author: str
     created: str
-    body_markdown: str
+    body_markdown: UntrustedText
     already_posted: bool
 
 
@@ -243,6 +244,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
             args_schema=ReleaseIssuesArgs,
             access="read",
             domain="jira",
+            sanitizer=box.sanitizer,
             budget=2000,
         ),
         make_tool(
@@ -252,6 +254,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
             args_schema=IssueKeyArgs,
             access="read",
             domain="jira",
+            sanitizer=box.sanitizer,
             budget=10000,
         ),
         make_tool(
@@ -264,5 +267,6 @@ def build(box: "Toolbox") -> list[BaseTool]:
             args_schema=AddCommentArgs,
             access="write",
             domain="jira",
+            sanitizer=box.sanitizer,
         ),
     ]

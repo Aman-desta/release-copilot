@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Annotated
 from langchain_core.tools import BaseTool
 from pydantic import AfterValidator, Field
 
+from release_copilot.guard.model import UntrustedText
 from release_copilot.integrations.models import ChangedFile
 from release_copilot.tools.base import Evidence, ToolArgs, ToolPayload, View, make_tool
 
@@ -39,7 +40,7 @@ class CommitPullsArgs(ToolArgs):
 class PullView(View):
     id: str
     number: int
-    title: str
+    title: UntrustedText
     author: str
     merged: bool
     approved_by: list[str] = []
@@ -123,7 +124,7 @@ class DependencyAlertView(View):
     severity: str
     package: str
     cve: str | None = None
-    summary: str
+    summary: UntrustedText
     fixed_in: str | None = None
 
 
@@ -132,7 +133,7 @@ class CodeAlertView(View):
     severity: str
     rule: str
     location: str
-    message: str
+    message: UntrustedText
 
 
 class AlertsView(View):
@@ -178,7 +179,7 @@ class CompareArgs(ToolArgs):
 
 class CommitSummaryView(View):
     id: str
-    title: str
+    title: UntrustedText
     ticket_keys: list[str]
     untracked: bool
 
@@ -305,7 +306,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
                 "List what changed between two refs (previous release tag -> release branch): every commit with "
                 "the Jira keys it references, plus changed files categorized by release risk."
             ),
-            args_schema=CompareArgs, access="read", domain="github", budget=2000,
+            args_schema=CompareArgs, access="read", domain="github", sanitizer=box.sanitizer, budget=2000,
         ),
         make_tool(
             lambda a: _commit_pulls(box, a),
@@ -314,13 +315,13 @@ def build(box: "Toolbox") -> list[BaseTool]:
                 "Find the pull requests that contain a commit and who approved them. Use it to check that every change "
                 "was reviewed; an empty result means the commit was pushed without a pull request."
             ),
-            args_schema=CommitPullsArgs, access="read", domain="github",
+            args_schema=CommitPullsArgs, access="read", domain="github", sanitizer=box.sanitizer,
         ),
         make_tool(
             lambda a: _checks(box, a),
             name="github_check_runs",
             description="Read the CI check results (build, tests, CodeQL...) for a branch, tag or sha.",
-            args_schema=ChecksArgs, access="read", domain="github",
+            args_schema=ChecksArgs, access="read", domain="github", sanitizer=box.sanitizer,
         ),
         make_tool(
             lambda a: _alerts(box, a),
@@ -329,6 +330,6 @@ def build(box: "Toolbox") -> list[BaseTool]:
                 "List open security alerts: vulnerable dependencies (Dependabot, with CVE and fixed version) and "
                 "code-scanning findings (CodeQL) on a branch, worst severity first."
             ),
-            args_schema=AlertsArgs, access="read", domain="github",
+            args_schema=AlertsArgs, access="read", domain="github", sanitizer=box.sanitizer,
         ),
     ]

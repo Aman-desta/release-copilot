@@ -2,6 +2,9 @@
 
 Clients map vendor responses onto these. Each model that becomes evidence has an ``evidence_id``: a stable,
 human-readable reference that the release document cites and the validator checks (T5, A4).
+
+Fields that people write (summaries, descriptions, comments, commit messages, alert texts, change notes) are
+``UntrustedText`` (G1): the sanitizer redacts personal data in them and withholds suspected prompt injections.
 """
 
 import re
@@ -9,6 +12,8 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from release_copilot.guard.model import UntrustedText
 
 TICKET_KEY = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 
@@ -37,7 +42,7 @@ def comment_evidence_id(issue_key: str, comment_id: str) -> str:
 class JiraComment(_Model):
     id: str
     author: str
-    body_markdown: str
+    body_markdown: UntrustedText
     created: datetime
 
     _parse_created = field_validator("created", mode="before")(lambda cls, v: parse_jira_datetime(v))
@@ -45,7 +50,7 @@ class JiraComment(_Model):
 
 class Issue(_Model):
     key: str
-    summary: str
+    summary: UntrustedText
     issue_type: str
     status: str
     status_category: Literal["new", "indeterminate", "done"]
@@ -54,7 +59,7 @@ class Issue(_Model):
     labels: tuple[str, ...] = ()
     components: tuple[str, ...] = ()
     fix_versions: tuple[str, ...] = ()
-    description_markdown: str = ""
+    description_markdown: UntrustedText = ""
     comments: tuple[JiraComment, ...] = ()
     created: datetime
     updated: datetime
@@ -84,7 +89,7 @@ class ChangedFile(_Model):
 
 class Commit(_Model):
     sha: str
-    message: str
+    message: UntrustedText
     author_name: str
     author_login: str | None = None
     date: datetime
@@ -126,7 +131,7 @@ class Comparison(_Model):
 
 class PullRequest(_Model):
     number: int
-    title: str
+    title: UntrustedText
     state: str
     merged: bool
     merged_at: datetime | None = None
@@ -172,7 +177,7 @@ class DependencyAlert(_Model):
     severity: Severity
     cve_id: str | None = None
     ghsa_id: str
-    summary: str
+    summary: UntrustedText
     cvss_score: float | None = None
     vulnerable_range: str
     patched_version: str | None = None
@@ -188,12 +193,12 @@ class CodeScanningAlert(_Model):
     state: str
     rule_id: str
     severity: str  # security severity when present (low..critical), else the rule severity (note/warning/error)
-    description: str
+    description: UntrustedText
     tool: str
     path: str
     start_line: int
     ref: str
-    message: str
+    message: UntrustedText
     url: str
 
     @property
@@ -208,7 +213,7 @@ class Release(_Model):
     draft: bool
     prerelease: bool
     url: str
-    body: str = ""  # the release notes (Markdown)
+    body: UntrustedText = ""  # the release notes (Markdown)
 
 
 # ----------------------------------------------------------------------------------------------- Azure
@@ -237,7 +242,7 @@ class Deployment(_Model):
     slot: str
     status: DeploymentStatus
     active: bool
-    message: str
+    message: UntrustedText
     author: str
     deployer: str
     started: datetime | None = None
@@ -392,8 +397,8 @@ class ChangeRequestDraft(_Model):
 class ChangeRequest(_Model):
     sys_id: str
     number: str
-    short_description: str
-    description: str = ""
+    short_description: UntrustedText
+    description: UntrustedText = ""
     type: str
     state: str  # code, see CHANGE_STATES
     risk: str  # code, see RISK_LEVELS
@@ -407,9 +412,9 @@ class ChangeRequest(_Model):
     implementation_plan: str = ""
     backout_plan: str = ""
     test_plan: str = ""
-    justification: str = ""
+    justification: UntrustedText = ""
     close_code: str = ""
-    close_notes: str = ""
+    close_notes: UntrustedText = ""
     created: datetime | None = None
     updated: datetime | None = None
 

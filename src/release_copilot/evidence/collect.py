@@ -114,7 +114,10 @@ async def resolve_identity(box: "Toolbox", *, service: str, version: str) -> Rel
 async def collect_release_evidence(
     box: "Toolbox", identity: ReleaseIdentity, *, metrics_minutes: int = 60, now: datetime | None = None
 ) -> ReleaseEvidence:
-    """Collect every section concurrently. Never raises for an upstream failure: see ``ReleaseEvidence.gaps``."""
+    """Collect every section concurrently. Never raises for an upstream failure: see ``ReleaseEvidence.gaps``.
+
+    The result has passed ``box.sanitizer`` (G1): personal data in people-written fields is redacted, suspected
+    prompt injections are withheld and listed in ``withheld``. Nothing downstream sees the raw text."""
     gaps: list[EvidenceGap] = []
     tickets, change, quality, deploy, service = await _all(
         _tickets(box, identity, gaps),
@@ -123,7 +126,7 @@ async def collect_release_evidence(
         _deploy(box, gaps, metrics_minutes),
         _service(box, identity, gaps),
     )
-    return ReleaseEvidence(
+    evidence = ReleaseEvidence(
         identity=identity,
         collected_at=now or datetime.now(timezone.utc),
         tickets=tickets,
@@ -133,6 +136,8 @@ async def collect_release_evidence(
         service=service,
         gaps=tuple(sorted(gaps, key=lambda g: (g.section, g.subject or "", g.source, g.error_type))),
     )
+    sanitized, withheld = await box.sanitizer.sanitize(evidence)
+    return sanitized.model_copy(update={"withheld": withheld})
 
 
 async def _tickets(box: "Toolbox", identity: ReleaseIdentity, gaps: list[EvidenceGap]) -> TicketSection:

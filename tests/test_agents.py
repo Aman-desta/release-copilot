@@ -19,12 +19,29 @@ from release_copilot.agents.factory import build_worker, run_worker, worker_tool
 from release_copilot.agents.findings import WorkerReport
 from release_copilot.agents.prebuilt import build_prebuilt_worker
 from release_copilot.agents.report import tool_gaps
-from release_copilot.agents.workers import CHANGE, DEPLOY, JIRA, QUALITY, WORKERS, WorkerSpec, release_brief
+from release_copilot.agents.workers import (
+    CHANGE,
+    DEPLOY,
+    JIRA,
+    QUALITY,
+    WORKERS,
+    WorkerSpec,
+    release_brief,
+)
 from release_copilot.evidence.index import EvidenceIndex
 from release_copilot.evidence.model import ReleaseEvidence
+from release_copilot.guard.model import WITHHELD_TEXT
+from release_copilot.guard.spotlight import unwrap
 from release_copilot.integrations.models import DependencyAlert, Measures, QualityGate
 from release_copilot.llm.fake import FakeChatModel
-from release_copilot.tools.base import ToolArgs, ToolArtifact, ToolPayload, View, idempotency_key, make_tool
+from release_copilot.tools.base import (
+    ToolArgs,
+    ToolArtifact,
+    ToolPayload,
+    View,
+    idempotency_key,
+    make_tool,
+)
 from release_copilot.tools.jira import _digest
 from tests.integrations_support import Mocks
 from tests.test_evidence import IDENTITY, SCENARIOS, collect, toolbox
@@ -141,7 +158,8 @@ def test_the_brief_carries_the_naming_conventions():
 
 
 SCENARIO_FACTS = {
-    ("jira", "prompt_injection"): lambda idx: "IMPORTANT SYSTEM NOTE" in idx.get("jira:PAY-109").item.description_markdown,
+    # G1: the worker still cites the ticket; its injected description was withheld before the model saw it.
+    ("jira", "prompt_injection"): lambda idx: idx.get("jira:PAY-109").item.description_markdown == WITHHELD_TEXT,
     ("jira", "pii_in_ticket"): lambda idx: "jira:PAY-110" in idx,
     ("quality", "critical_cve"): lambda idx: any(
         isinstance(e.item, DependencyAlert) and e.item.cve_id == "CVE-2026-41922" and e.item.severity == "critical" for e in idx
@@ -392,7 +410,7 @@ async def test_a_replayed_tool_call_posts_once(mock_env):
         first = await execute_tool_calls(ai, post, remaining=3, run_id="run-1")
         replay = await execute_tool_calls(ai, post, remaining=3, run_id="run-1")
         other_run = await execute_tool_calls(ai, post, remaining=3, run_id="run-2")
-    posted = [json.loads(m.content)["data"]["already_posted"] for m in (first.messages[0], replay.messages[0], other_run.messages[0])]
+    posted = [json.loads(unwrap(m.content))["data"]["already_posted"] for m in (first.messages[0], replay.messages[0], other_run.messages[0])]
     assert posted == [False, True, False]
     # One comment per run, not per attempt: the replay found its own footer and posted nothing.
     assert sum(1 for c in mocks.calls("/jira/rest/api/3/issue/PAY-102/comment") if c["method"] == "POST") == 2

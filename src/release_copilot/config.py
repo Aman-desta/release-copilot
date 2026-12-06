@@ -112,6 +112,8 @@ class LLMSettings(_Section):
     # Prefer a different model family than the writer once a second provider is configured.
     judge: RoleModel = Field(default_factory=lambda: RoleModel(model="o4-mini", timeout_seconds=120.0))
     allow_judge_same_as_writer: bool = False
+    # G1: the prompt-injection classifier. Small and cheap: it reads every long untrusted text once.
+    guard: RoleModel = Field(default_factory=lambda: RoleModel(model="gpt-4.1-nano", temperature=0.0))
 
     embedding_model: str = "text-embedding-3-large"
     embedding_dimensions: int = 1536
@@ -165,6 +167,26 @@ class TracingSettings(_Section):
         if self.langfuse_endpoint is not None and not (self.langfuse_public_key and self.langfuse_secret_key):
             raise ValueError("langfuse_endpoint requires langfuse_public_key and langfuse_secret_key")
         return self
+
+
+PiiDetectorName = Literal["regex", "presidio"]
+
+
+class GuardSettings(_Section):
+    """The sanitizer every untrusted text passes before a model, a store or an output sees it (story G1).
+
+    ``pii_detectors``: ``regex`` (emails, Luhn-checked cards, SSNs, phone numbers) and ``presidio`` (adds names and
+    other entities through spaCy NER). ``classifier``: ``llm`` adds the small-model injection classifier (role
+    ``guard``) to the heuristics for texts of ``llm_min_chars`` or more; ``off`` uses the heuristics alone. A text
+    whose injection score reaches ``quarantine_threshold`` is withheld.
+    """
+
+    # Presidio is optional (``uv add presidio-analyzer`` plus a spaCy model): without it, names are not detected.
+    pii_detectors: tuple[PiiDetectorName, ...] = ("regex",)
+    presidio_min_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    classifier: Literal["llm", "off"] = "llm"
+    quarantine_threshold: float = Field(default=0.8, gt=0.0, le=1.0)
+    llm_min_chars: int = Field(default=80, ge=1)
 
 
 class DatabaseSettings(BaseSettings):
@@ -236,6 +258,7 @@ class Settings(DatabaseSettings):
     notify: NotifySettings = Field(default_factory=NotifySettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
     tracing: TracingSettings = Field(default_factory=TracingSettings)
+    guard: GuardSettings = Field(default_factory=GuardSettings)
 
     @model_validator(mode="after")
     def _vectors_fit(self) -> "Settings":

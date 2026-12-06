@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Literal
 from langchain_core.tools import BaseTool
 from pydantic import Field
 
+from release_copilot.guard.model import UntrustedText
 from release_copilot.integrations.models import error_rate
 from release_copilot.tools.base import Evidence, ToolArgs, ToolPayload, View, make_tool
 
@@ -23,7 +24,7 @@ class DeploymentView(View):
     id: str
     status: str
     finished: str | None = None
-    message: str
+    message: UntrustedText
 
 
 class SlotView(View):
@@ -104,7 +105,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
                 "Show which release runs in each App Service slot (production, staging), with the active deployment "
                 "and recent deployment history. Use it to know what a swap would change and what a rollback restores."
             ),
-            args_schema=SlotsArgs, access="read", domain="azure",
+            args_schema=SlotsArgs, access="read", domain="azure", sanitizer=box.sanitizer,
         ),
         make_tool(
             lambda a: _health(box, a),
@@ -113,6 +114,6 @@ def build(box: "Toolbox") -> list[BaseTool]:
                 "Read a slot's live health from Azure Monitor: 5xx error rate (latest interval and whole window), "
                 "request volume and response time. Staging has little traffic, so its numbers are weak signals."
             ),
-            args_schema=HealthArgs, access="read", domain="azure",
+            args_schema=HealthArgs, access="read", domain="azure", sanitizer=box.sanitizer,
         ),
     ]

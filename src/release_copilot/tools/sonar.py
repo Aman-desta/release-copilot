@@ -67,6 +67,6 @@ def build(box: "Toolbox") -> list[BaseTool]:
                 "Read code quality for a branch: the quality gate (and which conditions fail), test coverage overall "
                 "and on new code, bugs and vulnerabilities. Pass compare_to to see the change since the last release."
             ),
-            args_schema=QualityArgs, access="read", domain="sonar",
+            args_schema=QualityArgs, access="read", domain="sonar", sanitizer=box.sanitizer,
         )
     ]
