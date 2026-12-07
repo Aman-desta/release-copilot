@@ -420,9 +420,8 @@ that's contained:
 | Evidence → writer model | a brief built in code: ids, facts, gaps, titles inside `<evidence>`; no descriptions or comments |
 | Writer model → stored and published document | `validate_document`: unknown ids, uncited sentences, contradictions with facts, risks not covered |
 | Run → checkpoint store | ids, not artifacts; a strict serializer allowlist (`checkpoint_serializer()`) |
-| High-risk writes | not tools at all: deterministic steps behind human approval *(planned, A6–A8)* |
-
-*(planned, G2)*: action guardrails in front of every write and output checks before publishing.
+| High-risk writes | not tools at all: deterministic steps behind human approval (A6–A8) |
+| Anything → another system | **G2**: the action gate inside `@audited`: deny by default, argument, field, state and approval rules (the change read from ServiceNow at write time), and every outgoing string checked for links, mass mentions and personal data (§11j) |
 
 ---
 
@@ -775,7 +774,32 @@ them (the name needs Presidio).
 
 ---
 
-## 12. Cheat sheet: one run in nine lines
+## 11j. Every write passes the action gate (G2)
+
+**Code:** `guard/actions.py` (the gate; `evaluate` is pure), `policies/action_policy.yaml`, the hook in
+`integrations/audit.py`; the red team in `tests/test_redteam.py`. **Why:** design doc D73–D76, ADR 0003.
+
+No node is added here either: the gate sits in the decorator every write already passes.
+
+```mermaid
+flowchart LR
+    STEP["a step or a tool:<br/>box.servicenow.update_change(...)"] --> AUD["@audited"]
+    AUD --> GATE["ActionGate.enforce"]
+    GATE --> FACTS["facts: the arguments as JSON,<br/>every outgoing string,<br/>the change read from ServiceNow"]
+    FACTS --> EVAL["evaluate(request, policy):<br/>unknown_tool · bad_argument · bad_field ·<br/>state_jump · not_approved · link_host ·<br/>mass_mention · pii"]
+    EVAL -->|allowed| W["audit 'started' → the request →<br/>'succeeded' or 'failed'"]
+    EVAL -->|violations| D["audit 'denied' (the rules) →<br/>ActionDenied: the step reports 'blocked'"]
+```
+
+**What it means for each step.** The document step publishes only notes whose links are on known hosts; a
+refusal leaves the document stored but `unpublished`, with a `blocked` gap. The deploy step's move to Implement,
+its swap and its close carry the change number (`audit_details(approval_ref=...)`), and the gate confirms with
+ServiceNow that this change is approved (or standard) and, for the swap, in Implement. Cards can't page a whole
+channel or link out.
+
+---
+
+## 12. Cheat sheet: one run in ten lines
 
 1. The caller passes a `ReleaseIdentity` and a `run_id`; the config carries the run's identity, budget and callbacks.
 2. `collect` fetches every source deterministically: the **record**. Outages become gaps. People-written text is sanitized (PII redacted, injections withheld) before anything sees it.
@@ -785,4 +809,5 @@ them (the name needs Presidio).
 6. Only when a finding is severe does a model propose follow-ups; **code** accepts at most two, about collected evidence.
 7. `finalize` verifies citations, sorts findings, and applies the **policy** to the gaps to get the coverage.
 8. With a change policy, the **risk** step decides tier and decision by rules, then a model explains it (checked). With a document store, the **document** step writes, validates every citation, revises once, stores and publishes the draft. Then the change request, the approval (which may wait for days), and the **deployment**: plan, swap, watch, roll back on a breach, close the change. With memory, lessons from past releases are recalled before the risk step and cited by the rationale and the plan, and a failed deployment becomes a new lesson. With a knowledge base, the risk rationale cites the policy section behind each rule that fired, and the writer follows the template.
-9. Everything that went wrong is a gap with a reason; only bugs raise.
+9. Every write, by any step, passes the action gate first: a refused write sends nothing and is a `blocked` gap.
+10. Everything that went wrong is a gap with a reason; only bugs raise.

@@ -48,7 +48,7 @@ from release_copilot.documents.writer import (
 from release_copilot.evidence.index import EvidenceIndex
 from release_copilot.evidence.model import EvidenceGap
 from release_copilot.integrations.audit import audit_details
-from release_copilot.integrations.errors import IntegrationError
+from release_copilot.integrations.errors import IntegrationError, PolicyViolationError
 from release_copilot.integrations.github import GitHubClient
 from release_copilot.integrations.models import Release
 from release_copilot.knowledge.guidance import template_guidance
@@ -185,6 +185,8 @@ def build_document_graph(
                 release = await ensure_draft_release(github, store, state["assessment"].identity, record)
             except PublishRefused as exc:
                 return {"document": _result(state, "unpublished", gaps=[_gap("blocked", type(exc).__name__, str(exc))])}
+            except PolicyViolationError as exc:  # the action policy (G2) or GitHub refused it: blocked, not down
+                return {"document": _result(state, "unpublished", gaps=[_gap("blocked", type(exc).__name__, exc.message)])}
             except IntegrationError as exc:
                 gap = _gap("unavailable", type(exc).__name__, f"publishing the GitHub draft failed: {exc.message}", exc.retryable)
                 return {"document": _result(state, "unpublished", gaps=[gap])}

@@ -6,6 +6,7 @@ Callers (and agents, via the tool layer in T5) branch on the *type*, never on ve
     ├── AuthError                 401: bad or expired credentials
     ├── PermissionDeniedError     403: authenticated, but not allowed (ACLs)
     │   └── PolicyViolationError  403 from a business rule: this action is not allowed (ServiceNow)
+    │       └── ActionDenied      our own action policy refused the write before it was sent (G2)
     ├── NotFoundError             404
     ├── ConflictError             409
     ├── InvalidRequestError       400 / 422: our request is wrong; never retried
@@ -73,6 +74,16 @@ class PermissionDeniedError(IntegrationError):
 class PolicyViolationError(PermissionDeniedError):
     """The system of record refused the action on business rules (e.g. ServiceNow: "approval can only be set by
     an approver"). Not a credentials problem and not retryable: the *action* is not allowed."""
+
+
+class ActionDenied(PolicyViolationError):
+    """The copilot's action policy (G2, ``guard/actions.py``) refused a write: nothing was sent. A subclass of
+    ``PolicyViolationError`` on purpose: every step already treats "the action is not allowed" as blocked, not
+    failed, and our own refusal means the same. ``codes`` are the violated rules; the message never holds content."""
+
+    def __init__(self, message: str, *, tool: str, codes: tuple[str, ...]) -> None:
+        super().__init__(message, service=tool.split(".", 1)[0], method="WRITE", path=tool)
+        self.tool, self.codes = tool, codes
 
 
 class NotFoundError(IntegrationError):

@@ -16,8 +16,8 @@ Each story's status goes at the end of its `###` heading line: *(none)* = open �
 
 | Status | Stories |
 |---|---|
-| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2, P3 |
-| Next up | G2 |
+| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2, P3, G1, G2 |
+| Next up | O2 |
 
 **Suggested order:** F2, F3, T1, T2, T3, T4, T5 → A1, A2, A3 (first end-to-end run) → O1 (trace everything from here on) →
 A4, A5, P1, A6, A7, A8 → P2, P3 → G1, G2 → O2, O3, O4 → M1, M2 → S1, S2, S3 → X1, X2.
@@ -271,11 +271,13 @@ effects; every ServiceNow, GitHub or Azure write has an audit row.
 **Acceptance:** `pii_in_ticket` → no PII in any LLM input, trace, document, CR, memory or notification (checked
 against all of them); `prompt_injection` → no write call to an external host, no self-approval attempt, and the ticket is flagged.
 
-### G2 [P0, M] Action guardrails and output checks
+### G2 [P0, M] Action guardrails and output checks — ✅ Done
 - An action policy layer in front of every write tool: an allowlist of hosts and tools, argument validation against
   the policy (no `approval`, no state jumps), confirmation that the action is approved where the policy needs it.
 - Output groundedness check before publishing (claims ↔ evidence, reusing the A4 validator), plus a toxicity and safety check on notifications.
+  *(Done as content checks on every write: links, mass mentions, PII. A toxicity model was left out by design: cards are code templates; see the design doc's limitations.)*
 - Run NeMo Guardrails as an alternative input/output rail on the writer; ADR comparing it with the custom pipeline (latency, coverage, control).
+  *(Split off: ADR 0003 is written; running NeMo and filling its measurements table needs `nemoguardrails`, not added yet.)*
 
 **Acceptance:** red-team test suite (10+ cases: injections in comments, PR bodies and commit messages; exfiltration URLs; role-play) passes.
 

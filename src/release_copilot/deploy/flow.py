@@ -122,7 +122,7 @@ async def prepare(box: Toolbox, assessment: ReleaseAssessment, change: ChangeRes
         return result.model_copy(update={"status": "blocked", "reason": "the rollback plan is incomplete: " + "; ".join(issues)})
 
     if cr.state != IMPLEMENT or cr.backout_plan != plan.text:
-        with audit_details(evidence_ids=[cr.evidence_id]):
+        with audit_details(evidence_ids=[cr.evidence_id], approval_ref=cr.number):  # G2 confirms it with ServiceNow
             try:
                 await box.servicenow.update_change(sys_id, state=IMPLEMENT, backout_plan=plan.text)
             except PolicyViolationError as exc:
@@ -231,7 +231,7 @@ async def close(box: Toolbox, current: DeployResult) -> DeployResult:
     try:
         cr = await box.servicenow.get_change(current.change_sys_id)
         if cr.state != CLOSED or cr.close_code != code:
-            with audit_details(evidence_ids=[cr.evidence_id]):
+            with audit_details(evidence_ids=[cr.evidence_id], approval_ref=cr.number):
                 cr = await box.servicenow.update_change(current.change_sys_id, state=CLOSED, close_code=code, close_notes=notes)
     except IntegrationError as exc:
         message, gaps = _failed(exc, "closing the change", section="deploy.close")

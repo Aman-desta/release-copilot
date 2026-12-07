@@ -7,6 +7,8 @@ decorated with ``@audited("github.create_release", result=...)``. Inside a run, 
     started    before the call: who (actor), what (tool), a hash of the arguments, the evidence and approval
     succeeded  after it: a short summary of the result (ids, not content) and how many HTTP writes were sent
     failed     after it: the error type
+    denied     instead of all three: the action policy (G2) refused the write, which was never sent; ``result``
+               lists the violated rules
 
 **Write-ahead.** The ``started`` row is written *before* the call, and if it can't be written the call is not
 made: there are no unaudited writes. A ``started`` row with no outcome is the honest record of a crash between
@@ -27,6 +29,10 @@ the wanted state and nothing was sent, which is how a resumed run shows it repea
 someone forgets to decorate fails its first test instead of writing silently. Outside a run (a client used on its
 own, in tests) there is no sink and nothing is recorded.
 
+**The action gate (G2).** A client with an ``action_gate`` (the ``Toolbox`` gives every write-capable client
+one) has each write checked by it first, inside a run or not: a refused write raises ``ActionDenied`` and
+leaves a ``denied`` row. The gate is a ``Protocol`` here, so this module still knows nothing about the policy.
+
 The sink is the run's, set by ``agents.run.run_context`` from the run config; the stores are in
 ``persistence.audit``. This module knows nothing about LangGraph.
 """
@@ -46,8 +52,10 @@ from typing import Any, Literal, Protocol, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from release_copilot.integrations.errors import ActionDenied
+
 log = logging.getLogger(__name__)
-AuditPhase = Literal["started", "succeeded", "failed"]
+AuditPhase = Literal["started", "succeeded", "failed", "denied"]
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -74,6 +82,12 @@ class AuditEvent(BaseModel):
 class AuditSink(Protocol):
     async def append(self, event: AuditEvent) -> None:
         """Store one event. Raising means the event is not stored: a ``started`` that fails stops the write."""
+        ...
+
+
+class ActionGuard(Protocol):
+    async def enforce(self, tool: str, arguments: dict[str, Any]) -> None:
+        """Raise ``ActionDenied`` if the policy refuses this write; return if it may be sent."""
         ...
 
 
@@ -104,6 +118,12 @@ class _Call:
 
 _context: ContextVar[AuditContext | None] = ContextVar("audit_context", default=None)
 _call: ContextVar[_Call | None] = ContextVar("audit_call", default=None)
+# The approval a write relies on, set by audit_details even without a sink: the action gate confirms it (G2).
+_approval_ref: ContextVar[str | None] = ContextVar("approval_ref", default=None)
+
+
+def current_approval_ref() -> str | None:
+    return _approval_ref.get()
 
 
 @contextmanager
@@ -119,15 +139,17 @@ def audit_scope(context: AuditContext | None) -> Iterator[None]:
 @contextmanager
 def audit_details(*, evidence_ids: tuple[str, ...] | list[str] = (), approval_ref: str | None = None) -> Iterator[None]:
     """Attach the evidence (and approval) a write relies on: ``with audit_details(evidence_ids=ids): await publish()``."""
+    approval_token = _approval_ref.set(approval_ref or _approval_ref.get())
     current = _context.get()
-    if current is None:
-        yield
-        return
-    token = _context.set(replace(current, evidence_ids=tuple(sorted(set(evidence_ids))), approval_ref=approval_ref or current.approval_ref))
+    token = None if current is None else _context.set(
+        replace(current, evidence_ids=tuple(sorted(set(evidence_ids))), approval_ref=approval_ref or current.approval_ref)
+    )
     try:
         yield
     finally:
-        _context.reset(token)
+        if token is not None:
+            _context.reset(token)
+        _approval_ref.reset(approval_token)
 
 
 def check_write(method: str, path: str) -> None:
@@ -186,14 +208,20 @@ def audited(tool: str, *, result: Callable[[Any], dict[str, Any]] | None = None)
         @functools.wraps(fn)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             ctx, outer = _context.get(), _call.get()
-            if ctx is None or outer is not None:
-                if outer is not None:
-                    outer.nested.append(tool)
+            gate: ActionGuard | None = getattr(args[0], "action_gate", None) if args else None
+            if ctx is None and gate is None:
                 return await fn(*args, **kwargs)
 
             bound = signature.bind(*args, **kwargs)
             bound.apply_defaults()
             arguments = {k: v for k, v in bound.arguments.items() if k != "self"}
+            if gate is not None:
+                await _gated(gate, tool, arguments, None if outer is not None else ctx)
+            if ctx is None or outer is not None:
+                if outer is not None:
+                    outer.nested.append(tool)
+                return await fn(*args, **kwargs)
+
             base = AuditEvent(
                 call_id=uuid.uuid4().hex, phase="started", run_id=ctx.run_id, thread_id=ctx.thread_id, actor=ctx.actor,
                 tool=tool, arguments_hash=arguments_hash(arguments), evidence_ids=ctx.evidence_ids, approval_ref=ctx.approval_ref,
@@ -217,6 +245,20 @@ def audited(tool: str, *, result: Callable[[Any], dict[str, Any]] | None = None)
         return cast(F, wrapper)
 
     return decorate
+
+
+async def _gated(gate: ActionGuard, tool: str, arguments: dict[str, Any], ctx: AuditContext | None) -> None:
+    """The gate's check; a refusal leaves a ``denied`` row (when there is a sink) and propagates."""
+    try:
+        await gate.enforce(tool, arguments)
+    except ActionDenied as exc:
+        if ctx is not None:
+            await ctx.sink.append(AuditEvent(
+                call_id=uuid.uuid4().hex, phase="denied", run_id=ctx.run_id, thread_id=ctx.thread_id, actor=ctx.actor,
+                tool=tool, arguments_hash=arguments_hash(arguments), evidence_ids=ctx.evidence_ids,
+                approval_ref=ctx.approval_ref, result={"violations": list(exc.codes)}, writes=0, error_type=type(exc).__name__,
+            ))
+        raise
 
 
 async def _append_outcome(sink: AuditSink, event: AuditEvent) -> None:

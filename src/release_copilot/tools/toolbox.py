@@ -7,6 +7,9 @@
 Read-only is the default: a caller has to ask for write tools explicitly, so evidence workers can't get them
 by accident. High-risk writes (change requests, approvals, slot swaps) are not tools at all: they're
 deterministic workflow steps behind human approval (A6–A8).
+
+Every write-capable client gets the Toolbox's ``ActionGate`` (G2): each of its writes is checked against the
+action policy first, whoever calls it (``integrations/audit.py``, ``guard/actions.py``).
 """
 
 from collections.abc import Callable, Collection
@@ -17,6 +20,7 @@ import httpx
 from langchain_core.tools import BaseTool
 
 from release_copilot.config import Settings, get_settings
+from release_copilot.guard.actions import ActionGate, ActionPolicy, load_action_policy
 from release_copilot.guard.injection import InjectionClassifier
 from release_copilot.guard.sanitizer import Sanitizer
 from release_copilot.integrations import clients
@@ -42,7 +46,15 @@ class Toolbox:
     notifiers: list[Notifier] = field(default_factory=list)  # Teams/Slack: not tools, the approval step's cards (A7)
     # G1: every tool result and the collected evidence pass it. Regexes and heuristics unless built from settings.
     sanitizer: Sanitizer = field(default_factory=Sanitizer)
+    # G2: the rules every write is checked against; the gate is built from it and given to each writing client.
+    action_policy: ActionPolicy = field(default_factory=load_action_policy)
+    gate: ActionGate = field(init=False, repr=False)
     _built: list[BaseTool] | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        self.gate = ActionGate(self.action_policy, servicenow=self.servicenow, integration_hosts=integration_hosts(self.settings))
+        for client in (self.jira, self.github, self.azure, self.servicenow, *self.notifiers):
+            client.action_gate = self.gate  # type: ignore[attr-defined]  (read by @audited)
 
     @classmethod
     def from_settings(
@@ -97,6 +109,13 @@ class Toolbox:
             t for t in self.all_tools()
             if _meta(t, "access") in access and (domains is None or _meta(t, "domain") in domains)
         ]
+
+
+def integration_hosts(settings: Settings) -> tuple[str, ...]:
+    """The hosts of the configured systems: links to them (the evidence) are allowed in what the copilot writes."""
+    urls = (settings.jira.base_url, settings.github.base_url, settings.sonar.base_url, settings.servicenow.base_url,
+            settings.azure.management_url)
+    return tuple(sorted({u.host for u in urls if u.host}))
 
 
 def _meta(tool: BaseTool, key: str) -> Any:

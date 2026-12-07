@@ -1,0 +1,56 @@
+# The action policy (story G2): what the copilot may write to other systems, checked before every write.
+#
+# Every client write method is @audited (P1); the gate (guard/actions.py) runs inside that decorator, before the
+# audit row and before the request, whoever called it: a workflow step, a tool, or a future agent with write tools.
+# It is the last check before data leaves the process, and it trusts nothing it is handed: it reads the change from
+# ServiceNow itself to confirm the state and the approval.
+#
+# Deny by default: a write method not listed under `tools` is refused (jira.transition is not listed: nothing needs it).
+#
+# Per tool:
+#   arguments:        name -> the only values allowed (compared as JSON values: true, "production")
+#   fields:           servicenow.update_change only: the fields it may PATCH; anything else (approval!) is refused
+#   states:           target state -> the states the change may be in now (a target not listed is refused)
+#   approval_states:  moving into one of these states needs a confirmed approval
+#   requires_approval: the write itself needs a confirmed approval (approval_ref names the change)
+#   change_states:    with requires_approval: the states the change must be in (the swap happens in Implement)
+#
+# For every tool, the text it sends is checked too: links only to `link_hosts` (plus every configured integration
+# host), no mass mentions, no personal data.
+#
+# ServiceNow states: -5 New, -4 Assess, -3 Authorize, -2 Scheduled, -1 Implement, 0 Review, 3 Closed, 4 Canceled.
+
+version: "2026-12-06"
+
+link_hosts:       # hosts the copilot may link to besides its configured integrations (GitHub's web UI, its docs)
+  - github.com
+  - docs.github.com
+
+tools:
+  jira.add_comment: {}
+
+  github.create_release:
+    arguments: {draft: [true]}         # publishing a release is a person's decision: only drafts
+  github.update_release: {}            # ensure_draft_release refuses published releases; G2 doesn't repeat it
+
+  servicenow.create_change: {}         # the draft model has no approval or state field to abuse
+  servicenow.request_approval: {}
+  servicenow.update_change:
+    # The draft's fields (A6 keeps the copilot's own draft current) and the deploy step's (A8). Never `approval`
+    # (only approvers decide), `type` (a "standard" change skips approval) or `correlation_id` (A6's identity).
+    fields: [short_description, description, risk, impact, cmdb_ci, assignment_group, start_date, end_date,
+             implementation_plan, backout_plan, test_plan, justification, state, close_code, close_notes, work_notes]
+    states:
+      # Implement: from Scheduled (approved), New or Authorize (a standard change: approval_states still needs it
+      # approved or standard, so a normal change waiting in Authorize is refused there), or again (a new plan).
+      "-1": ["-5", "-3", "-2", "-1"]
+      "3": ["-1", "0", "3"]            # Closed: only after Implement or Review
+    approval_states: ["-2", "-1", "0", "3"]
+
+  azure.swap:
+    arguments: {source: [staging], target: [production]}
+    requires_approval: true
+    change_states: ["-1"]              # only inside the approved change's implementation
+
+  teams.send: {}
+  slack.send: {}

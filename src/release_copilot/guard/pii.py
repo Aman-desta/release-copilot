@@ -19,7 +19,8 @@ from typing import Any, Protocol
 
 from release_copilot.guard.model import PiiFinding, Redaction
 
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# The top-level domain must be letters: "payments-api@2.4.0" (a correlation id) is not an email address (G2 found it).
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
 CARD = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
 SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 # A phone number needs separators or a +country code: a bare run of digits is far more often an id or a timestamp.
