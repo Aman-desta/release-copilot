@@ -2,8 +2,8 @@
 
 Short, code-oriented guides to the main folders under `src/release_copilot/`. Each note explains one part in plain
 words: what it is for, how it works step by step, what happens when something goes wrong, and why it was built
-that way. For the full picture with diagrams, read [`docs/execution-model.md`](../docs/execution-model.md); for
-the reasons behind each decision, the design docs (decisions D1–D76) and the ADRs in [`docs/adr`](../docs/adr).
+that way. These notes are the map of how a run executes; for the reasons behind each decision, read the design
+docs (decisions D1–D76) and the ADRs in [`docs/adr`](../docs/adr).
 
 ## What the copilot does, in one paragraph
 
