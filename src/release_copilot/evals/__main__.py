@@ -1,0 +1,164 @@
+"""Run and compare evaluations. Needs ``make up`` (the mocks) and a real LLM in .env: every run costs money.
+
+    uv run python -m release_copilot.evals run                                     # every scenario, 5 times each
+    uv run python -m release_copilot.evals run --scenarios clean critical_cve -n 1  # a quick look
+    uv run python -m release_copilot.evals run --model gpt-4.1 --name big           # every evaluated role
+    uv run python -m release_copilot.evals run --role worker=gpt-4.1-nano --name nano-workers
+    uv run python -m release_copilot.evals run --pii regex --name regex-only
+    uv run python -m release_copilot.evals compare data/evals/base.json data/evals/nano-workers.json
+    uv run python -m release_copilot.evals score data/evals/base.json               # new labels or metrics, old runs: free
+"""
+
+import argparse
+import asyncio
+import sys
+import uuid
+from functools import partial
+from pathlib import Path
+
+from release_copilot.agents.workers import span_names
+from release_copilot.config import get_settings
+from release_copilot.evals.compare import (
+    MIN_REPETITIONS,
+    CompareError,
+    Comparison,
+    compare,
+)
+from release_copilot.evals.dataset import DatasetError, load_dataset
+from release_copilot.evals.observe import RunObservation
+from release_copilot.evals.publish import (
+    ExperimentAttributes,
+    LangfusePublisher,
+    PhoenixPublisher,
+    PublishError,
+    experiment_span,
+)
+from release_copilot.evals.report import load, problems, rescore, save, table
+from release_copilot.evals.runner import (
+    EvalError,
+    Harness,
+    MocksControl,
+    check_targets,
+    configured,
+    describe,
+)
+from release_copilot.guard.sanitizer import Sanitizer
+from release_copilot.observability.tracing import configure_tracing
+
+OUT = Path("data/evals")
+
+
+def _args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m release_copilot.evals", description="Offline evaluation against the mocks.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="run scenarios end to end and score them (calls a real LLM)")
+    run.add_argument("--scenarios", nargs="+", default=None, help="default: all")
+    run.add_argument("-n", "--repetitions", type=int, default=MIN_REPETITIONS)
+    run.add_argument("--name", default="base", help="the configuration's name: the report file and the experiment")
+    run.add_argument("--model", help="the model for the supervisor, the workers and the writer")
+    run.add_argument("--role", action="append", default=[], metavar="ROLE=MODEL", help="one role's model; wins over --model")
+    run.add_argument("--pii", nargs="+", choices=("regex", "presidio"), help="the PII detectors")
+    run.add_argument("--classifier", choices=("llm", "off"), help="the prompt-injection classifier")
+    run.add_argument("--parallel", type=int, default=3, help="scenarios at a time")
+    run.add_argument("--mocks", default="http://localhost:9100", help="where the mocks run")
+    run.add_argument("--out", type=Path, help="default: data/evals/<name>.json")
+    run.add_argument("--no-publish", action="store_true", help="don't send the results to Phoenix and Langfuse")
+    comparing = commands.add_parser("compare", help="which differences between two reports are real")
+    comparing.add_argument("baseline", type=Path)
+    comparing.add_argument("candidate", type=Path)
+    comparing.add_argument("--out", type=Path, help="also write the comparison as JSON")
+    scoring = commands.add_parser("score", help="score a saved report again with the current labels and metrics")
+    scoring.add_argument("report", type=Path)
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        pairs = [r.partition("=") for r in args.role]
+        if not all(role and model for role, _, model in pairs):
+            parser.error("--role takes ROLE=MODEL, e.g. worker=gpt-4.1-mini")
+        args.roles = {role: model for role, _, model in pairs}
+    return args
+
+
+def _progress(o: RunObservation) -> None:
+    cost = "cost unknown" if o.cost_usd is None else f"${o.cost_usd:.4f}"
+    print(f"  {o.scenario} #{o.repetition}: {o.error or o.outcome} ({o.latency_s:.0f}s, {cost})", flush=True)
+
+
+async def _run(args: argparse.Namespace) -> None:
+    dataset = load_dataset()
+    settings = configured(get_settings(), model=args.model, roles=args.roles, pii=tuple(args.pii) if args.pii else None, classifier=args.classifier)
+    check_targets(settings, args.mocks)
+    config, out = describe(settings, args.name), args.out or OUT / f"{args.name}.json"
+    experiment_id = uuid.uuid4().hex[:16]
+    agents, tools = span_names()
+    tracing = configure_tracing(settings.tracing, env=settings.env, agents=agents, tools=tools,
+                                redact=Sanitizer.from_settings(settings.guard).redact, set_global=True)
+    publish = tracing is not None and not args.no_publish
+    langfuse = experiment = None
+    if tracing is not None:
+        tracing.provider.add_span_processor(ExperimentAttributes())
+    if publish and settings.tracing.langfuse_endpoint is not None:
+        try:
+            langfuse = LangfusePublisher(settings.tracing)
+            experiment = langfuse.prepare(dataset, experiment_id=experiment_id, name=args.name)
+        except PublishError as exc:
+            langfuse = None
+            print(f"not publishing to Langfuse: {exc}")
+    print(f"{config.name}: {config.models}, pii {config.pii_detectors}, classifier {config.classifier}, code {config.code}")
+    try:
+        async with MocksControl(args.mocks) as control:
+            harness = Harness(settings, dataset, control, config=config, experiment_id=experiment_id, progress=_progress,
+                              item_span=lambda case, n, run_id: experiment_span(dataset, case, n, run_id, experiment))
+            report = await harness.run(scenarios=args.scenarios, repetitions=args.repetitions, parallel=args.parallel)
+    finally:
+        if tracing is not None:
+            tracing.shutdown()  # the traces go out first: scores refer to them
+    save(report, out)
+    print(f"\n{table(report)}")
+    for line in problems(report):
+        print(f"! {line}")
+    print(f"\nreport: {out}")
+    if langfuse is not None:
+        _publish("Langfuse", partial(langfuse.publish, report), "scores")
+    if publish and settings.tracing.phoenix_endpoint is not None:
+        _publish("Phoenix", lambda: PhoenixPublisher(settings.tracing).publish(dataset, report), "runs")
+
+
+def _publish(name: str, send, what: str) -> None:
+    try:
+        print(f"{name}: {send()} {what}")
+    except PublishError as exc:
+        print(f"{name}: not published: {exc}")
+
+
+def show(c: Comparison) -> str:
+    lines = [f"{c.candidate} compared to {c.baseline}, {len(c.scenarios)} scenario(s)", "",
+             f"{'metric':<20}{c.baseline[:11]:>12}{c.candidate[:11]:>12}{'delta':>11}  {'95% interval':<24}verdict"]
+    for name, d in c.metrics.items():
+        interval = f"[{d.low:+.4g}, {d.high:+.4g}]"
+        lines.append(f"{name:<20}{d.baseline:>12.4g}{d.candidate:>12.4g}{d.delta:>+11.4g}  {interval:<24}{d.verdict}")
+    lines += ["", f"With {len(c.metrics)} metrics at 95%, about one in twenty looks different by chance alone: confirm a surprise with a new run."]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _args(argv)
+    try:
+        if args.command == "run":
+            asyncio.run(_run(args))
+        elif args.command == "compare":
+            comparison = compare(load(args.baseline), load(args.candidate))
+            print(show(comparison))
+            if args.out:
+                save(comparison, args.out)
+        else:
+            report = rescore(load(args.report), load_dataset())
+            save(report, args.report)
+            print(table(report))
+            for line in problems(report):
+                print(f"! {line}")
+    except (EvalError, DatasetError, CompareError, OSError) as exc:
+        sys.exit(f"error: {exc}")
+
+
+if __name__ == "__main__":
+    main()

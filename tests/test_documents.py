@@ -1,4 +1,4 @@
-"""A4: the release document. ``validate_document`` (documents/validate.py) is YOUR PART; its contract is the
+"""A4: the release document. ``validate_document`` (documents/validate.py) is ; its contract is the
 ``validate_document`` section below, checked against a small hand-built context so each rule is visible.
 
 The rest is the framework around it: the facts computed in code, the claim helpers, the template, the writer's

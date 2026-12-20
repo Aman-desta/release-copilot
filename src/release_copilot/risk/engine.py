@@ -9,7 +9,7 @@ from release_copilot.risk.model import TIER_RANK, Factor, RiskAssessment, Tier, 
 from release_copilot.risk.policy import ChangePolicy
 from release_copilot.risk.signals import RiskSignals
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def evaluate_policy(signals: RiskSignals, policy: ChangePolicy) -> RiskAssessment:

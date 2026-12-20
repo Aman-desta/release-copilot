@@ -61,7 +61,7 @@ class ValidationReport(BaseModel):
         return {(i.kind, i.section) for i in self.issues}
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def validate_document(draft: DocumentDraft, ctx: DocumentContext) -> ValidationReport:

@@ -36,7 +36,7 @@ class BearerToken(httpx.Auth):
 class OAuth2ClientCredentials(httpx.Auth):
     """OAuth 2.0 client-credentials flow (RFC 6749 §4.4), as used by Entra ID for Azure ARM.
 
-    YOUR PART. The contract is in tests/test_oauth.py. Requirements:
+    . The contract is in tests/test_oauth.py. Requirements:
     - Fetch a token from ``token_url`` (form-encoded ``grant_type=client_credentials``, ``client_id``,
       ``client_secret``, ``scope``) on first use; cache it with its expiry (``expires_in``).
     - Refresh *before* expiry: when less than ``refresh_skew`` seconds remain (but never more than half the

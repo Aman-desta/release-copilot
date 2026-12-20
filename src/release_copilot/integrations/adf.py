@@ -3,7 +3,7 @@
 Jira Cloud v3 sends rich text (descriptions, comments) as ADF JSON trees. Agents read Markdown: it's compact,
 models understand it well, and it keeps structure (lists, code) that plain text would lose.
 
-- ``adf_to_markdown``: YOUR PART. Contract in tests/test_adf.py.
+- ``adf_to_markdown``: . Contract in tests/test_adf.py.
 - ``markdown_to_adf``: provided. A deliberately small subset for the comments the copilot writes: headings,
   paragraphs, bullet and ordered lists, fenced code, and inline ``**bold**``, ``*italic*``, `` `code` ``, links.
 """

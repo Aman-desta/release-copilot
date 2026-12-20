@@ -1,6 +1,6 @@
 """ServiceNow Table API client: change requests, approvals, CMDB lookups (story T4).
 
-YOUR PART: ``Q`` and ``ServiceNowClient``. The contract is in tests/test_servicenow.py.
+: ``Q`` and ``ServiceNowClient``. The contract is in tests/test_servicenow.py.
 
 ServiceNow quirks this client hides from callers:
 - Every value is a string; reference fields arrive as ``{"link": ..., "value": sys_id}`` (or a plain sys_id

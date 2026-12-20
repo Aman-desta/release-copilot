@@ -1,6 +1,6 @@
 """Spec for A7: risk-tiered approval routing, with a durable human in the loop.
 
-YOUR PART is ``approvals.flow.wait_for_decision`` (the ``wait_*`` tests, which run it in a real one-node graph with
+ is ``approvals.flow.wait_for_decision`` (the ``wait_*`` tests, which run it in a real one-node graph with
 a checkpointer, and the acceptance tests at the end). Routing, the request step, the cards, ``wake_release`` and
 the webhook are framework.
 

@@ -7,7 +7,7 @@
 - **approval_request** (code): who approves (``routing``), one ``sysapproval_approver`` record each (idempotent:
   ``request_approval`` returns an existing one), then a card to the channel. Its own node, so the records and the
   card are checkpointed before the run waits: waking up never asks anyone twice.
-- **approval_wait** (YOUR PART, ``wait_for_decision``): read the decisions from ServiceNow; if none is final,
+- **approval_wait** (, ``wait_for_decision``): read the decisions from ServiceNow; if none is final,
   ``interrupt()``. The run's process can then exit; the thread waits in the checkpointer (Postgres, P1) for as
   long as the approvers take. A **wake** (``durable.wake_release``: the ServiceNow webhook, or the SLA timer)
   resumes it with ``Command(resume=...)``; the node runs again from its first line and reads ServiceNow again.
@@ -114,7 +114,7 @@ async def request_approvals(
     return ApprovalResult(status="waiting", request=request, reason=f"{cr.number} waits for {names}", gaps=gaps)
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 async def wait_for_decision(snow: ServiceNowClient, notifiers: list[Notifier], current: ApprovalResult, now: datetime) -> ApprovalResult:

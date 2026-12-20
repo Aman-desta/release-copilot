@@ -12,7 +12,7 @@ checkpointed before the next one starts, so a crash re-runs one node, never the 
   change request's backout plan and moves the change to Implement. Nothing is deployed before the plan exists.
 - **deploy_swap**: ``azure.swap`` staging -> production. Idempotent ("ensure production runs X"), so re-running it
   after a crash doesn't swap back. An accepted swap whose outcome is unknown stops here for a person.
-- **deploy_watch**: a health check (``health.assess_health``, YOUR PART) right away, then one every
+- **deploy_watch**: a health check (``health.assess_health``, ) right away, then one every
   ``poll_seconds`` for ``watch_minutes``. ``breaches_to_rollback`` consecutive breaches end the watch early.
 - **deploy_rollback**: the same idempotent swap, back to the previous release, then a card. Pre-approved: the CAB
   approved the plan (the change's backout plan) with the change, so no new approval is asked for.

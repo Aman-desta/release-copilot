@@ -5,7 +5,7 @@ re-running bootstrap creates no duplicates. Plus what keeps memory trustworthy: 
 meaning, keep a stable id, carry their provenance, are redacted before they are stored, decay, and never change a
 tier; a store that can't be read is a gap, not a failed run.
 
-``remember`` (``memory/store.py``) is YOUR PART; the tests under "remember" are its contract.
+``remember`` (``memory/store.py``) is ; the tests under "remember" are its contract.
 """
 
 import os

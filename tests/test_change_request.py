@@ -1,6 +1,6 @@
 """Spec for A6: the ServiceNow change request, mapped in code, raised idempotently, linked from Jira.
 
-YOUR PART is ``changes.ensure.ensure_change_request`` (the ``ensure_*`` tests below, and the acceptance tests that
+ is ``changes.ensure.ensure_change_request`` (the ``ensure_*`` tests below, and the acceptance tests that
 run the whole graph). The mapping, the Jira links and the graph node are framework.
 """
 

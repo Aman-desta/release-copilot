@@ -1,4 +1,4 @@
-"""G2: the action policy. ``evaluate`` (YOUR PART) on its own, then the gate on every client write, against the mocks.
+"""G2: the action policy. ``evaluate`` () on its own, then the gate on every client write, against the mocks.
 
 The red-team cases, which go through whole steps, are in tests/test_redteam.py.
 """
@@ -74,7 +74,7 @@ def update(state: str | None = None, change: ChangeFacts | None = APPROVED, appr
 
 
 # ======================================================================================================
-# evaluate (YOUR PART)
+# evaluate ()
 # ======================================================================================================
 
 

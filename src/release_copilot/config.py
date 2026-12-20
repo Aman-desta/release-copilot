@@ -271,11 +271,12 @@ class Settings(DatabaseSettings):
         if self.tracing.content == "raw":
             raise ValueError("production traces can't export raw content: set tracing.content to redacted or hidden")
         super()._check_production()
-        insecure = [name for name, value in self._integration_urls() if not value.startswith("https://")]
+        insecure = [name for name, value in self.integration_urls() if not value.startswith("https://")]
         if insecure:
             raise ValueError(f"production integration URLs must use https: {', '.join(insecure)}")
 
-    def _integration_urls(self) -> list[tuple[str, str]]:
+    def integration_urls(self) -> list[tuple[str, str]]:
+        """Every URL the app calls, by setting name. Webhook URLs are secrets: never log the values."""
         urls: list[tuple[str, str]] = []
         for section_name in ("jira", "github", "azure", "sonar", "servicenow", "notify", "tracing"):
             section = getattr(self, section_name)

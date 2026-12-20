@@ -46,7 +46,7 @@ RECENT_CHANGES = 20  # servicenow_service_profile's maximum, so anything that to
 PR_CONCURRENCY = 8  # parallel GitHub calls for PR and review lookups (rate limits)
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 async def capture(
@@ -59,7 +59,7 @@ async def capture(
 ) -> T | None:
     """Run ``fetch()`` and return its result; if it fails, append an ``EvidenceGap`` to ``gaps`` and return None.
 
-    YOUR PART. The contract is in tests/test_evidence.py (the ``capture`` and outage tests):
+    . The contract is in tests/test_evidence.py (the ``capture`` and outage tests):
     - an ``IntegrationError`` becomes a gap: ``kind="missing"`` for ``NotFoundError``, otherwise ``"unavailable"``;
       ``error_type`` is the error's class name; ``message`` and ``retryable`` come from the error;
     - a response in a shape we don't understand (``KeyError``, ``ValidationError``, ``TypeError``, ``ValueError``)

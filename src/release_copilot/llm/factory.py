@@ -74,11 +74,20 @@ def _chat_model(role: Role, llm: LLMSettings, role_model: RoleModel, *, name: st
     return ChatOpenAI(model=name, api_key=_secret(llm.openai_api_key), **common)
 
 
+def build_chat_model(role: Role, llm: LLMSettings) -> BaseChatModel:
+    """The primary model for ``role`` under the given settings. Not cached: the evals (O2) compare several
+    configurations in one process. The application itself uses ``get_chat_model``."""
+    if role not in ROLES:
+        raise ValueError(f"unknown model role: {role}")
+    role_model: RoleModel = getattr(llm, role)
+    return _chat_model(role, llm, role_model, name=role_model.model, max_retries=llm.max_retries)
+
+
 @lru_cache
 def get_chat_model(role: Role) -> BaseChatModel:
     """The primary model for ``role``, with the full retry budget. Cached per role; never calls the network."""
-    llm, role_model = _model_settings(role)
-    return _chat_model(role, llm, role_model, name=role_model.model, max_retries=llm.max_retries)
+    llm, _ = _model_settings(role)
+    return build_chat_model(role, llm)
 
 
 def get_resilient_model(role: Role, prepare: Callable[[BaseChatModel], Runnable] | None = None) -> Runnable:

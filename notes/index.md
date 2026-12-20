@@ -3,7 +3,7 @@
 Short, code-oriented guides to the main folders under `src/release_copilot/`. Each note explains one part in plain
 words: what it is for, how it works step by step, what happens when something goes wrong, and why it was built
 that way. These notes are the map of how a run executes; for the reasons behind each decision, read the design
-docs (decisions D1–D76) and the ADRs in [`docs/adr`](../docs/adr).
+docs (decisions D1–D81) and the ADRs in [`docs/adr`](../docs/adr).
 
 ## What the copilot does, in one paragraph
 
@@ -63,6 +63,7 @@ every write ─▶ @audited ─▶ action gate ─▶ the other system
 | [changes](changes.md) | exactly one ServiceNow change request per release |
 | [deploy](deploy.md) | swap to production, watch health, roll back automatically |
 | [documents](documents.md) | release notes written by a model, every claim checked by code |
+| [evals](evals.md) | running every scenario many times, scoring it, comparing two configurations |
 | [evidence](evidence.md) | collecting all facts about a release, with gaps for what failed |
 | [guard](guard.md) | cleaning incoming text and checking every outgoing write |
 | [integrations](integrations.md) | the HTTP clients for Jira, GitHub, Sonar, Azure, ServiceNow, Teams/Slack |

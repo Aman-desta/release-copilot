@@ -63,3 +63,6 @@ obs-logs:
 
 review:        ## make review s=clean: one traced review (needs make up, make obs-up and a real LLM in .env)
 	uv run python -m release_copilot.review --scenario $(or $(s),clean)
+
+eval:          ## make eval n=base a="--model gpt-4.1": every scenario 5 times (needs make up and a real LLM: costs money)
+	uv run python -m release_copilot.evals run --name $(or $(n),base) $(a)

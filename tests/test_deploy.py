@@ -5,7 +5,7 @@ notes; ``clean`` -> closed ``successful``. Plus what makes it safe to run unatte
 complete rollback plan is in the change request, unknown health never counts as healthy, and a crash never swaps
 twice.
 
-``assess_health`` (``deploy/health.py``) is YOUR PART; the tests under "the health check" are its contract.
+``assess_health`` (``deploy/health.py``) is ; the tests under "the health check" are its contract.
 """
 
 from collections.abc import Sequence
@@ -52,7 +52,7 @@ METRICS_PATH = f"/azure/management/subscriptions/{SUBSCRIPTION_ID}/resourceGroup
 
 
 # ===================================================================================== the health check
-# YOUR PART: deploy/health.py assess_health
+# : deploy/health.py assess_health
 
 
 def series(name: str, values: Sequence[float | None], *, start: datetime = SWAP - timedelta(minutes=3), interval: str = "PT1M") -> MetricSeries:

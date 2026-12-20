@@ -1,7 +1,7 @@
 """The evidence index: evidence id -> item. Every citation in a document, change request or judge verdict is
 checked against it (A4, O stories), so it must be complete, unambiguous and deterministic.
 
-YOUR PART. The contract is in tests/test_evidence.py (the ``index`` tests). Build it on ``iter_evidence``
+. The contract is in tests/test_evidence.py (the ``index`` tests). Build it on ``iter_evidence``
 (``evidence/model.py``), which already knows where citable items live inside domain objects.
 
 Required behaviour:

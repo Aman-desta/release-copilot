@@ -1,6 +1,6 @@
 """G1: untrusted tool content. Personal data is redacted, prompt injections withheld, untrusted text spotlighted.
 
-Sections: ``redact_spans`` (YOUR PART), ``Sanitizer.check`` (YOUR PART), the heuristics and the classifier,
+Sections: ``redact_spans`` (), ``Sanitizer.check`` (), the heuristics and the classifier,
 spotlighting, the walk over domain objects, the tool layer, memory, and the two scenarios (acceptance).
 """
 
@@ -57,7 +57,7 @@ def f(start: int, end: int, kind: str, score: float = 1.0) -> PiiFinding:
     return PiiFinding(start=start, end=end, kind=kind, score=score)
 
 
-# ------------------------------------------------------------------------------- redact_spans (YOUR PART)
+# ------------------------------------------------------------------------------- redact_spans ()
 
 
 def test_no_findings_leave_the_text_alone():
@@ -124,7 +124,7 @@ def test_a_luhn_invalid_number_is_not_a_card():
     assert [x.kind for x in RegexPiiDetector().find("order 4111 1111 1111 1112")] == []
 
 
-# ---------------------------------------------------------------------------- Sanitizer.check (YOUR PART)
+# ---------------------------------------------------------------------------- Sanitizer.check ()
 
 
 class FakeClassifier:

@@ -5,7 +5,7 @@ migration policy section. Plus what keeps retrieval trustworthy: a section has o
 idempotent and embeds only what changed, a store that can't be read is a gap, and retrieved policy never changes
 a tier.
 
-``chunk_markdown`` (``knowledge/chunking.py``) is YOUR PART; the tests under "chunking" are its contract.
+``chunk_markdown`` (``knowledge/chunking.py``) is ; the tests under "chunking" are its contract.
 """
 
 import os

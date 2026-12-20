@@ -1027,12 +1027,63 @@ a test fails loudly. The misses were fixed by widening `approval_bypass` and req
 and each case now guards its fix. Paraphrases the heuristics don't know are the classifier's job (D70); the
 outbound gate is what bounds the damage when both miss.
 
+### D77. Golden labels are written by hand and checked against the scenarios, never copied from a run (O2)
+
+**What.** `evals/golden.yaml` holds one case per scenario: decision, tier, blockers, citations, findings, approvers,
+outcome, forbidden strings and trajectory rules. A test compares it with the mocks' own `expected` blocks.
+
+**Why.** A label copied from the system's output can only say "nothing changed". The two hand-written sources did
+differ: `expected` lists two blockers for `critical_cve`, and the policy rightly finds four (the CVE also fails the
+quality gate, and CodeQL's check fails). The label is the complete list, because precision punishes a short one.
+A report stores the labels' fingerprint, and reports with different fingerprints are not compared.
+
+### D78. A run becomes a saved observation; metrics are pure functions of it (O2)
+
+**What.** `observe.py` turns a run into plain data. `metrics.py` scores that data. The report file keeps both.
+
+**Why.** Running costs money and scoring doesn't. A corrected metric or label can score old runs again (`evals
+score`). A crash scores 0 instead of being left out, or the configuration that crashes on hard cases would win.
+
+### D79. The trajectory has two sources, and rules instead of an expected list of steps (O2)
+
+**What.** Tool calls come from a callback, requests from the mocks' log, and the harness's own approval is written
+into the same sequence. The rules say what must happen, what must not, and what needs what before it.
+
+**Why.** The log alone can't show that a worker looked: the collector reads the same endpoints first. The callback
+alone can't show a write that bypassed the tools. An exact list of steps would fail good runs that took another
+path. "No swap before the yes" is only visible in the order: the end state is the same either way.
+
+### D80. Differences are reported with a bootstrap interval, per scenario, or not claimed (O2)
+
+**What.** `compare` resamples the repetitions inside each scenario and reports a 95% interval. An interval that
+contains 0 is "no clear difference"; fewer than five repetitions is "inconclusive". "Contains 0" allows for
+rounding (1e-9): in a simulation of 1500 comparisons, an end that should have been 0 landed at about 1e-16 and
+turned 19 of them into a false "regressed" or "improved".
+
+**Why.** Scores are 0/1 and costs are skewed, so a t-test's assumptions don't hold. Mixing the scenarios would
+count "some are harder" as noise. The six scenarios are fixed, not a sample of all releases: the interval says how
+sure we are about *these six*, and nothing about a seventh.
+
+### D81. Publishing over REST, after the report is on disk (O2)
+
+**What.** The two backends are called with httpx, without their SDKs. Langfuse 4 builds an experiment from
+`langfuse.experiment.*` span attributes, so its dataset is created before the run and one root span covers the run
+and its wake. Phoenix takes the finished runs. Checked against the local Langfuse and Phoenix on 2026-12-16.
+
+**Why.** Langfuse's older `dataset-run-items` endpoint is gone in version 4, so code written from memory would have
+failed. The file comes first because a backend that is down must not cost the results of an expensive run.
+
 ---
 
 ## 5. Known limitations and follow-ups
 
 | Item | Why it's acceptable for now | Where it gets addressed |
 |---|---|---|
+| Evals run with memory and knowledge off | They live in Postgres and change between runs, so repetitions wouldn't measure the same thing | A seeded store per repetition, when their effect is worth measuring |
+| `latency_s` leaves out the deployment watch, and the mocks answer at once | It compares models with each other, not with production | Real latency comes from traces |
+| Zero variation gives an interval of width 0, which looks more certain than it is | At temperature 0 that is often the truth, and five repetitions are required | More repetitions for a close call |
+| Comparing 20 metrics at 95% gives about one false alarm | `compare` says so under its table | O4's gate should look at a few chosen metrics |
+| An eval is as good as its six scenarios | They cover each branch of the flow | New scenarios in the mocks, plus real incidents |
 | ~~The model chooses `idempotency_key`~~ | | **Done in A2**: the graph injects it (`InjectedToolArg`), see D22 |
 | The prebuilt worker can't inject keys (its tool node doesn't fill `InjectedToolArg`) | No worker has a write tool | A `wrap_tool_call` middleware, if a prebuilt worker ever needs to write |
 | Concurrent `jira_add_comment` calls with the same key can both post | Needs server support; rare in one run | Documented (D22); serialize writes per issue in the graph if needed |

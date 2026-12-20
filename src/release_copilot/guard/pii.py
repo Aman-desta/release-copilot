@@ -116,7 +116,7 @@ def detect(text: str, detectors: Iterable[PiiDetector]) -> list[PiiFinding]:
     return [finding for detector in detectors for finding in detector.find(text)]
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def _winner(group: Sequence[PiiFinding]) -> str:

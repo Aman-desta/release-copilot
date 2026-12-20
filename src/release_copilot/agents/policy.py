@@ -88,7 +88,7 @@ class Coverage(BaseModel):
     incomplete_workers: tuple[str, ...] = ()  # workers, sorted: skipped, out of budget, or without a valid answer
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def assess_coverage(

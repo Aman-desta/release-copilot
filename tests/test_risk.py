@@ -1,4 +1,4 @@
-"""A5: risk assessment. ``evaluate_policy`` (risk/engine.py) is YOUR PART; its contract is the ``evaluate_policy``
+"""A5: risk assessment. ``evaluate_policy`` (risk/engine.py) is ; its contract is the ``evaluate_policy``
 section (hand-built signals, one rule at a time) and the property tests (hypothesis: what must hold for *any*
 signals). The rest is the framework: loading the policy, computing signals, checking the model's rationale, and the
 acceptance run against the mocks' golden labels (``expected.decision`` and ``expected.risk`` per scenario).

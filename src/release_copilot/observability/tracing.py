@@ -17,12 +17,12 @@ Where the spans come from:
                             └── GET /repos/{owner}/{repo}/compare/{base}...{head}
 
 Three pieces make that tree useful and safe:
-- ``RunAttributeProcessor`` (``run_attributes``, YOUR PART) copies the run's attributes down the tree when each
+- ``RunAttributeProcessor`` (``run_attributes``, ) copies the run's attributes down the tree when each
   span starts, and names the agent and tool it belongs to, so any span, an HTTP request included, can be
   filtered by run, release, agent or tool;
 - ``http_span`` bridges two context systems: OpenInference parents its spans through LangChain's run tree but
   doesn't make them the *current* OTel span, so an HTTP span asks LangChain which run it's in;
-- ``SanitizingExporter`` (``sanitize_attributes``, YOUR PART) is the last code that sees a span before it
+- ``SanitizingExporter`` (``sanitize_attributes``, ) is the last code that sees a span before it
   leaves the process: it adds cost to model spans, then redacts or hides the content.
 
 The OTLP exporters send the same spans to Phoenix and Langfuse, so one trace has the same id in both.
@@ -98,7 +98,7 @@ def hidden_marker(chars: int) -> str:
     return f"[hidden: {chars} chars]"
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def run_attributes(

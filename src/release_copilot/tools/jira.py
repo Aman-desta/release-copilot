@@ -1,6 +1,6 @@
 """Jira tools: the release scope, one issue in detail, and posting a comment (the only model-callable write).
 
-YOUR PART. The contract is in tests/test_tools.py (the ``jira_*`` tests). Design your own argument schemas
+. The contract is in tests/test_tools.py (the ``jira_*`` tests). Design your own argument schemas
 (subclass ``ToolArgs``) and views (subclass ``View``); each tool function returns a ``ToolPayload``.
 
 Required tools (names are part of the contract):

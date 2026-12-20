@@ -51,7 +51,7 @@ def parse_document(path: Path, root: Path) -> SourceDocument | None:
     )
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def _pack(paragraphs: list[str], max_chars: int) -> list[str]:

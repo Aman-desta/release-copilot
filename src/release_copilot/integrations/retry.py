@@ -1,6 +1,6 @@
 """Retry policy: which failures to retry, and how long to wait (story T1).
 
-YOUR PART: ``RetryPolicy.is_retryable`` and ``RetryPolicy.backoff``. The contract is in tests/test_retry.py.
+: ``RetryPolicy.is_retryable`` and ``RetryPolicy.backoff``. The contract is in tests/test_retry.py.
 ``parse_retry_after`` is provided.
 """
 
