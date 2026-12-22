@@ -94,9 +94,69 @@ Terms for things this package doesn't do yet:
 - **pass@k:** the chance that at least one of *k* tries succeeds. Useful when you can check and retry.
 - **pass^k:** the chance that all *k* tries succeed. This is reliability, and it fits a release agent better. A model
   that passes 80% of the time has pass@5 ≈ 99.97% but pass^5 ≈ 33%.
-- **Regression eval**, **eval gate:** evals in CI that block a change when a score drops.
-- **Online evaluation:** scoring a sample of real production runs afterwards. A **guardrail** is different: it acts
-  during the run and can stop it.
+- **Regression eval**, **eval gate:** evals in CI that block a change when a score drops. Built in O4: `evals gate`.
+- **Online evaluation:** scoring a sample of real production runs afterwards. Built in O4: `evals online`. A
+  **guardrail** is different: it acts during the run and can stop it.
+- **Drift:** production's scores moving away from a reference window. **Pinned model / snapshot:** a dated model
+  name that the provider can't change behind your back.
+
+## The CI gate: blocking a bad change
+
+`evals run --gate` runs what `gate.yaml` says: one **fixed model** for every role (a dated name like
+`gpt-4.1-mini-2025-04-14`, which can't be repointed overnight), all six scenarios, 5 repetitions. Then
+`evals gate data/evals/gate.json` says pass or fail, with a reason for each metric.
+
+Two kinds of bar:
+
+- **Floors** don't need a baseline. "`citation_validity` must be at least 0.98." A PR that breaks the citations takes
+  it to 0, and the gate fails. Safety metrics (`trajectory_ok`, `no_leaks`, `withheld_correct`, `production_correct`)
+  must be 1.0 **in every scenario**, not on average.
+- **Margins** compare with a baseline report. A metric fails only if the bootstrap says it got worse **and** it got
+  worse by more than `max_drop`. A drop the noise could explain passes; so does a real drop too small to matter.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | passed (warnings are allowed) |
+| 1 | a `fail` check missed its bar |
+| 2 | the gate can't decide: wrong model, wrong scenarios, too few runs, a broken `gate.yaml` |
+
+- A metric with no scores at all fails: "nothing measured" must not read as "nothing wrong".
+- The judge's scores only **warn**: the judge isn't calibrated against a person yet (O3).
+- On GitHub: `ci` runs the free tests on every PR (with scripted models) and is the required check. `eval-gate` costs
+  money and runs only by hand or when a PR gets the `run-evals` label. A job skipped by its `if:` shows as passed,
+  so the label gate can't be the required check.
+
+```text
+PR ─▶ ci (free, every PR: tests incl. "broken citations fail the gate") ─▶ required
+  └─▶ label run-evals ─▶ eval-gate: evals run --gate ─▶ evals gate [--baseline] ─▶ pass / fail + job summary
+```
+
+## Online evaluation: watching production
+
+Offline evals check a change on six scenarios we wrote. **Online** evals check that production stays good, on
+releases nobody labelled. The only score there is the judge's, so the question is whether it **moved**.
+
+1. `evals online --hours 24 --rate 0.1` finds the runs that succeeded in the last 24 hours (the `runs` table).
+2. It keeps about 10% of them. The choice comes from a hash of the run id, so running the job twice picks the same
+   runs.
+3. For each one, it reads the document and the evidence from the run's last checkpoint. Nothing is run again.
+4. The judge scores them. The scores go to Langfuse on each run's trace (`online_faithfulness`, ...), and the whole
+   window is saved to a file.
+5. With `--reference`, the window is compared with an older one, and **drift** raises an alert (exit 3).
+
+Three kinds of alert, per criterion:
+
+| Alert | Means |
+|---|---|
+| `drop` | the mean really fell (bootstrap), by more than 0.5 |
+| `low_scores` | the share of bad documents (score 1 or 2) grew by more than 15 points, even if the mean didn't move |
+| `insufficient` | fewer than 10 scores in a window: a broken sampler looks just like a quiet week |
+
+Two windows judged by different judges (or rubrics) are never compared: a new judge moves the scores by itself.
+
+Why not Langfuse's own evaluators? We tried them. Their prompt sees one span's input and output, but our judge needs
+the document *and* its evidence, and production traces don't keep the text. Their prompt wouldn't be our calibrated
+rubric either (D91).
 
 ## When something goes wrong
 
@@ -125,6 +185,9 @@ Terms for things this package doesn't do yet:
 - [`trajectory.py`](../src/release_copilot/evals/trajectory.py), [`metrics.py`](../src/release_copilot/evals/metrics.py): the scoring
 - [`compare.py`](../src/release_copilot/evals/compare.py): the bootstrap
 - [`publish.py`](../src/release_copilot/evals/publish.py): Phoenix and Langfuse
-- Commands: at the top of [`__main__.py`](../src/release_copilot/evals/__main__.py). Decisions: D77–D81.
+- [`gate.py`](../src/release_copilot/evals/gate.py), [`gate.yaml`](../src/release_copilot/evals/gate.yaml): the CI gate and its bars
+- [`online.py`](../src/release_copilot/evals/online.py): sampling, judging production runs, drift
+- [`.github/workflows/`](../.github/workflows/): `ci.yml` (every PR) and `eval-gate.yml` (by hand or label)
+- Commands: at the top of [`__main__.py`](../src/release_copilot/evals/__main__.py). Decisions: D77–D81, and D89–D93 for the gate and online evaluation.
 
 Related: [judge](judge.md) (a model scores what code can't), [observability](observability.md), [policies](policies.md), [guard](guard.md), [llm](llm.md).

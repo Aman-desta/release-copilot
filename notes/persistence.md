@@ -83,7 +83,7 @@ says "this may have happened, check the system". Recovery always asks the system
 
 - [`postgres.py`](../src/release_copilot/persistence/postgres.py): the shared pool and `open_persistence`
 - [`durable.py`](../src/release_copilot/persistence/durable.py): `plan_run`, `run_release`, `wake_release`, the lock
-- [`runs.py`](../src/release_copilot/persistence/runs.py): the `runs` table
+- [`runs.py`](../src/release_copilot/persistence/runs.py): the `runs` table; `finished(since, until)` lists the runs that succeeded in a window, for online evaluation (O4)
 - [`audit.py`](../src/release_copilot/persistence/audit.py): `audit_events`, append-only
 - [`history.py`](../src/release_copilot/persistence/history.py): list checkpoints, replay
 - [`setup.py`](../src/release_copilot/persistence/setup.py): creates LangGraph's tables

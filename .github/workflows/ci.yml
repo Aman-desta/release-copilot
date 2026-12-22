@@ -1,0 +1,43 @@
+# Every pull request and every push to main: lint, types and the whole test suite. No key, no model, no cost:
+# the tests run the mocks in-process and script every model. This is the check to make required.
+# Among the tests is O4's acceptance: a PR that breaks citation formatting fails the eval gate (tests/test_gate.py).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # pyproject.toml finds the mocks at ../release-copilot-mocks: check both out side by side.
+      - uses: actions/checkout@v4
+        with:
+          path: release-copilot
+      - uses: actions/checkout@v4
+        with:
+          repository: Aman-desta/release-copilot-mocks
+          path: release-copilot-mocks
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: release-copilot/uv.lock
+      - name: Install
+        working-directory: release-copilot
+        run: uv sync --locked
+      - name: Lint
+        working-directory: release-copilot
+        run: uvx ruff check src/release_copilot/evals tests/test_gate.py tests/test_online.py
+      - name: Tests
+        working-directory: release-copilot
+        run: uv run pytest

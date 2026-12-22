@@ -1,0 +1,77 @@
+# O4: the eval suite against the gate's fixed model, by hand or when a pull request gets the `run-evals` label.
+#
+# Not on every push: 6 scenarios x 5 repetitions are 30 full runs of a real model, minutes and dollars each time.
+# A job skipped by its `if:` reports success, so this job can't be a required check by itself: `ci` is the
+# required one, and a reviewer adds the label to a PR that touches prompts, documents, agents or policies.
+#
+# Secrets: OPENAI_API_KEY (the copilot's roles). A pull request from a fork gets no secrets: run it by hand on a
+# branch you trust instead. Never switch this to pull_request_target, which would run the PR's code with them.
+name: eval-gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: "Compare with the baseline report (evals-baseline/gate.json)"
+        type: boolean
+        default: true
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-gate-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval-gate:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-evals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RELEASE_COPILOT_LLM__OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      MOCKS: http://localhost:9100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: release-copilot
+      - uses: actions/checkout@v4
+        with:
+          repository: Aman-desta/release-copilot-mocks
+          path: release-copilot-mocks
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: release-copilot/uv.lock
+      - name: Install
+        working-directory: release-copilot
+        run: uv sync --locked
+      - name: Start the mocks
+        working-directory: release-copilot
+        run: |
+          uv run --directory ../release-copilot-mocks python -m release_copilot_mocks > mocks.log 2>&1 &
+          for _ in $(seq 60); do curl -fs "$MOCKS/" > /dev/null && exit 0; sleep 1; done
+          cat mocks.log; exit 1
+      - name: Point every integration at the mocks (.env.example holds the mocks' own test credentials)
+        working-directory: release-copilot
+        run: grep -v '^RELEASE_COPILOT_LLM__OPENAI_API_KEY=' .env.example > .env  # the key comes from the secret
+      - name: Run the eval suite (costs money)
+        working-directory: release-copilot
+        run: uv run python -m release_copilot.evals run --gate --name gate --no-publish --mocks "$MOCKS"
+      - name: Gate
+        working-directory: release-copilot
+        run: |
+          baseline=()
+          if [ "${{ github.event_name != 'workflow_dispatch' || inputs.baseline }}" = "true" ] && [ -f evals-baseline/gate.json ]; then
+            baseline=(--baseline evals-baseline/gate.json)
+          fi
+          uv run python -m release_copilot.evals gate data/evals/gate.json "${baseline[@]}"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gate-report
+          path: release-copilot/data/evals/gate.json
+          if-no-files-found: ignore

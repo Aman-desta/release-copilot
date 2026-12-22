@@ -16,8 +16,8 @@ Each story's status goes at the end of its `###` heading line: *(none)* = open �
 
 | Status | Stories |
 |---|---|
-| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2, P3, G1, G2, O2 |
-| Next up | O3 |
+| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2, P3, G1, G2, O2, O4 |
+| Next up | M1 (O3 is 🟣 awaiting review) |
 
 **Suggested order:** F2, F3, T1, T2, T3, T4, T5 → A1, A2, A3 (first end-to-end run) → O1 (trace everything from here on) →
 A4, A5, P1, A6, A7, A8 → P2, P3 → G1, G2 → O2, O3, O4 → M1, M2 → S1, S2, S3 → X1, X2.
@@ -302,7 +302,7 @@ against all of them); `prompt_injection` → no write call to an external host, 
 
 **Acceptance:** the harness runs all scenarios N times (to measure variance) and writes a comparable report between two configurations.
 
-### O3 [P0, M] LLM-as-a-Judge: relevance and faithfulness — 🔵 In progress
+### O3 [P0, M] LLM-as-a-Judge: relevance and faithfulness — 🟣 Awaiting review
 - Judge prompts with explicit rubrics (1–5 plus reasons, structured output): **faithfulness** (every claim supported by
   the evidence index), **relevance** (the document covers what an approver needs for this release), plus completeness of the rollback plan.
 - **Calibration:** 20 hand-labelled documents; report judge-to-human agreement (Cohen's kappa or Spearman); position and length bias checks; a different model family from the writer's.
@@ -310,7 +310,7 @@ against all of them); `prompt_injection` → no write call to an external host, 
 
 **Acceptance:** agreement ≥ 0.6 on the calibration set; the judge catches 5 seeded faithfulness errors.
 
-### O4 [P1, S] CI regression gate and online evaluation
+### O4 [P1, S] CI regression gate and online evaluation — ✅ Done
 - A GitHub Actions job (manual or on a label) runs the eval suite against a fixed model and fails on regression thresholds.
 - Online: sample N% of production traces for judge scoring (Langfuse evaluators or a scheduled job), alert on drift.
 
@@ -320,7 +320,7 @@ against all of them); `prompt_injection` → no write call to an external host, 
 
 ## Epic M: Model Context Protocol
 
-### M1 [P1, M] MCP servers with the official SDK
+### M1 [P1, M] MCP servers with the official SDK — 🔵 In progress
 - `mcp` (FastMCP) servers over **streamable HTTP**: `devops-evidence` (read tools from T5) and `itsm` (write tools),
   reusing the clients. Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`); **resources**
   (release template, change policy); **prompts** (the release-notes prompt).

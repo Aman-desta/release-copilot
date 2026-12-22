@@ -63,7 +63,7 @@ every write ─▶ @audited ─▶ action gate ─▶ the other system
 | [changes](changes.md) | exactly one ServiceNow change request per release |
 | [deploy](deploy.md) | swap to production, watch health, roll back automatically |
 | [documents](documents.md) | release notes written by a model, every claim checked by code |
-| [evals](evals.md) | running every scenario many times, scoring it, comparing two configurations |
+| [evals](evals.md) | running every scenario many times, scoring it, comparing two configurations; the CI gate and watching production (O4) |
 | [evidence](evidence.md) | collecting all facts about a release, with gaps for what failed |
 | [guard](guard.md) | cleaning incoming text and checking every outgoing write |
 | [integrations](integrations.md) | the HTTP clients for Jira, GitHub, Sonar, Azure, ServiceNow, Teams/Slack |

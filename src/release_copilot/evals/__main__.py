@@ -15,13 +15,21 @@ The judge (O3). ``judge`` and ``calibrate`` call a real LLM too, but not the moc
     uv run python -m release_copilot.evals calibrate --saved                        # the same answers, newer labels: free
     uv run python -m release_copilot.evals calibrate --model M --against claude-opus-5-5   # a cheaper judge against Opus
     uv run python -m release_copilot.evals judge data/evals/base.json               # judge a saved report's documents
+
+The gate and online evaluation (O4):
+
+    uv run python -m release_copilot.evals gate data/evals/gate.json --baseline evals-baseline/gate.json  # exit 1: failed
+    uv run python -m release_copilot.evals online --hours 24 --rate 0.1 --reference data/evals/online/reference.json
+    uv run python -m release_copilot.evals online --saved data/evals/online/W.json --reference R.json  # drift again: free
 """
 
 import argparse
 import asyncio
+import os
 import sys
 import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -52,6 +60,13 @@ from release_copilot.evals.compare import (
 )
 from release_copilot.evals.dataset import DatasetError, load_dataset
 from release_copilot.evals.deepeval_metrics import DeepEvalMissing, library_scores
+from release_copilot.evals.gate import (
+    GATE_FILE,
+    GateError,
+    load_gate_policy,
+    run_gate,
+    summary,
+)
 from release_copilot.evals.judge import (
     Judge,
     JudgeInfo,
@@ -61,6 +76,17 @@ from release_copilot.evals.judge import (
     routed_name,
 )
 from release_copilot.evals.observe import RunObservation
+from release_copilot.evals.online import (
+    DriftError,
+    DriftPolicy,
+    OnlineWindow,
+    StateSource,
+    checkpoint_state,
+    describe_window,
+    detect_drift,
+    score_payloads,
+    score_window,
+)
 from release_copilot.evals.publish import (
     ExperimentAttributes,
     LangfusePublisher,
@@ -82,6 +108,7 @@ from release_copilot.guard.sanitizer import Sanitizer
 from release_copilot.llm import UsageTracker, build_chat_model
 from release_copilot.llm.factory import PROVIDER_ERRORS
 from release_copilot.observability.tracing import configure_tracing
+from release_copilot.persistence.postgres import open_persistence
 
 OUT = Path("data/evals")
 
@@ -101,6 +128,8 @@ def _args(argv: list[str] | None = None) -> argparse.Namespace:
     run.add_argument("--mocks", default="http://localhost:9100", help="where the mocks run")
     run.add_argument("--out", type=Path, help="default: data/evals/<name>.json")
     run.add_argument("--no-publish", action="store_true", help="don't send the results to Phoenix and Langfuse")
+    run.add_argument("--gate", type=Path, nargs="?", const=GATE_FILE, metavar="POLICY",
+                     help="run what the gate checks: its model, detectors, classifier, scenarios and repetitions (default policy: gate.yaml)")
     comparing = commands.add_parser("compare", help="which differences between two reports are real")
     comparing.add_argument("baseline", type=Path)
     comparing.add_argument("candidate", type=Path)
@@ -116,11 +145,34 @@ def _args(argv: list[str] | None = None) -> argparse.Namespace:
     calibrating = commands.add_parser("calibrate", help="compare the judge with your labels (calls a real LLM)")
     calibrating.add_argument("--saved", action="store_true", help="use the judge's saved answers: free")
     calibrating.add_argument("--against", metavar="MODEL", help="compare with this model's saved calibration instead of your labels")
-    for command in (judging, calibrating):
+    gating = commands.add_parser("gate", help="pass or fail a report against gate.yaml (exit 1: failed, 2: can't decide)")
+    gating.add_argument("report", type=Path)
+    gating.add_argument("--baseline", type=Path, help="a report of the same configuration to compare with; without it, floors only")
+    gating.add_argument("--policy", type=Path, default=GATE_FILE)
+    gating.add_argument("--summary", type=Path, help="append the Markdown summary here; default: $GITHUB_STEP_SUMMARY when set")
+    online = commands.add_parser("online", help="judge a sample of finished production runs and check drift (calls a real LLM)")
+    online.add_argument("--hours", type=float, default=24, help="the window: this many hours before --until")
+    online.add_argument("--until", type=datetime.fromisoformat, help="the window's end, ISO 8601 with a time zone; default: now")
+    online.add_argument("--rate", type=float, default=0.1, help="the share of runs to judge, 0 to 1")
+    online.add_argument("--reference", type=Path, help="a saved window to check drift against")
+    online.add_argument("--saved", type=Path, help="don't judge: check this saved window's drift (free)")
+    online.add_argument("--out", type=Path, help="default: data/evals/online/<until>.json")
+    online.add_argument("--no-publish", action="store_true", help="don't send the scores to Langfuse")
+    for command in (judging, calibrating, online):
         command.add_argument("--model", help="the judge; default: the judge role's model")
         command.add_argument("--parallel", type=int, default=4, help="calls at a time")
         command.add_argument("--same-family", action="store_true", help="accept a judge from the writer's model family")
     args = parser.parse_args(argv)
+    if args.command == "run" and args.gate is not None:
+        chosen = [f"--{n}" for n in ("scenarios", "model", "role", "pii", "classifier") if getattr(args, n)]
+        if chosen or args.repetitions != MIN_REPETITIONS:
+            parser.error(f"--gate sets the configuration itself: drop {', '.join(chosen) or '-n'}")
+        try:
+            policy = load_gate_policy(args.gate)
+        except GateError as exc:
+            parser.error(str(exc))
+        args.model, args.pii, args.classifier, args.repetitions = policy.model, policy.pii_detectors, policy.classifier, policy.repetitions
+        args.scenarios = list(policy.scenarios) if policy.scenarios is not None else None
     if args.command == "run":
         pairs = [r.partition("=") for r in args.role]
         if not all(role and model for role, _, model in pairs):
@@ -280,6 +332,55 @@ def _label(redo: Sequence[str] = ()) -> None:
     print(f"\n{len(current(labels, documents))} of {len(documents)} documents labelled")
 
 
+def _gate(args: argparse.Namespace) -> bool:
+    policy = load_gate_policy(args.policy)
+    report = load(args.report)
+    result = run_gate(report, policy, load(args.baseline) if args.baseline else None)
+    text = summary(result, policy, report)
+    print(text)
+    target = args.summary or (Path(os.environ["GITHUB_STEP_SUMMARY"]) if os.environ.get("GITHUB_STEP_SUMMARY") else None)
+    if target is not None:
+        with target.open("a", encoding="utf-8") as out:
+            out.write(text)
+    return result.passed
+
+
+async def _online(args: argparse.Namespace) -> int:
+    """0: no drift; 3: an alert (the scheduler's failure is the page). A missing reference only judges and saves."""
+    settings = get_settings()
+    if args.saved:
+        window = OnlineWindow.model_validate_json(args.saved.read_text(encoding="utf-8"))
+    else:
+        until = args.until or datetime.now(UTC)
+        if until.tzinfo is None:
+            raise EvalError("--until needs a time zone, e.g. 2026-12-22T06:00+00:00")
+        judge, usage = _judge(args.model, {settings.llm.writer.model}, same_family=args.same_family)
+        async with open_persistence(settings) as p:
+            source = StateSource(p.runs, checkpoint_state(p.checkpointer))
+            window = await score_window(source, judge, JudgeInfo(model=judge.name), since=until - timedelta(hours=args.hours),
+                                        until=until, rate=args.rate, parallel=args.parallel)
+        out = args.out or OUT / "online" / f"{until:%Y%m%dT%H%M}.json"
+        save(window, out)
+        print(f"{_spent(usage)}\nsaved: {out}")
+        if settings.tracing.langfuse_endpoint is not None and not args.no_publish:
+            _publish("Langfuse", partial(_send_scores, LangfusePublisher(settings.tracing), window), "scores")
+    print(describe_window(window))
+    if args.reference is None:
+        return 0
+    reference = OnlineWindow.model_validate_json(args.reference.read_text(encoding="utf-8"))
+    alerts = detect_drift(reference, window, DriftPolicy())
+    for alert in alerts:
+        print(f"ALERT {alert.criterion} {alert.kind}: {alert.detail}")
+    return 3 if alerts else 0
+
+
+def _send_scores(publisher: LangfusePublisher, window: OnlineWindow) -> int:
+    payloads = score_payloads(window)
+    for body in payloads:
+        publisher.api.call("POST", "/api/public/scores", json=body)
+    return len(payloads)
+
+
 def show(c: Comparison) -> str:
     lines = [f"{c.candidate} compared to {c.baseline}, {len(c.scenarios)} scenario(s)", "",
              f"{'metric':<20}{c.baseline[:11]:>12}{c.candidate[:11]:>12}{'delta':>11}  {'95% interval':<24}verdict"]
@@ -299,6 +400,15 @@ def main(argv: list[str] | None = None) -> None:
             asyncio.run(_judge_report(args))
         elif args.command == "calibrate":
             asyncio.run(_calibrate(args))
+        elif args.command == "gate":
+            try:
+                passed = _gate(args)
+            except GateError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                sys.exit(2)
+            sys.exit(0 if passed else 1)
+        elif args.command == "online":
+            sys.exit(asyncio.run(_online(args)))
         elif args.command == "label":
             _label(args.redo)
         elif args.command == "compare":
@@ -312,7 +422,7 @@ def main(argv: list[str] | None = None) -> None:
             print(table(report))
             for line in problems(report):
                 print(f"! {line}")
-    except (EvalError, DatasetError, CompareError, CalibrationError, DeepEvalMissing, OSError) as exc:
+    except (EvalError, DatasetError, CompareError, CalibrationError, DeepEvalMissing, DriftError, OSError) as exc:
         sys.exit(f"error: {exc}")
     except PROVIDER_ERRORS as exc:  # a wrong key or model: the type says enough, the message can quote the key
         sys.exit(f"error: the judge's provider refused the call ({type(exc).__name__})")

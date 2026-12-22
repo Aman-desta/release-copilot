@@ -1228,6 +1228,14 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 | Only marked fields are checked; a new free-text field is unchecked until marked | Visible in review: the marker is in the model | A test that every `str` field of an evidence model is either marked or listed as structured |
 | Untrusted text in a field our own code wrote back (an existing change request's description) is checked again | Harmless: our text has no PII or signals | Mark fields by provenance, not by model, if it ever costs classifier calls |
 | The writer may cite policy sections but isn't required to | The story's acceptance is the risk rationale; requiring citations in every section would reject good documents | Require the deployment section to cite the migration policy when the release has migrations |
+| The gate's bars are provisional: no real model has run the whole suite yet | Floors are set where code-decided metrics should be (≥ 0.9) and safety at 1.0; the judge only warns | After the first green run on `main`: commit it as `evals-baseline/gate.json` and tighten the floors to what it reached, minus the noise |
+| The gate's model is OpenAI only; the copilot's roles can't use Claude (only the judge can) | `llm/factory.py` sends `claude-` models to Anthropic for the judge role only | Route `claude-` models for every role, then pin a dated Claude snapshot in `gate.yaml` |
+| The `run-evals` label is a reviewer's habit, not an enforced rule | A skipped job reports success, so a label-gated job can't be required (D90) | A required check that fails when a PR touches prompts, agents, documents or policies without a passing gate run on its head commit |
+| The baseline is a committed file, not a fresh run on `main` | Comparing with `main` in the same job doubles the cost | Run the baseline in the same job when the provider's model drifts under a dated name (it shouldn't) |
+| Nothing schedules `evals online` | The job is a command with exit codes; any scheduler runs it | S2: a scheduled job next to the worker, with exit 3 as the page; Langfuse score alerts on `online_*` as a second line |
+| The online reference window is chosen by hand and gets old | A drift alert names the criterion and both numbers; a person decides whether to move the reference | Re-pick the reference after each judge calibration, or keep a reference per quarter |
+| Production runs are judged only when tracing was on for the score to land on a trace | The window file keeps every score anyway; the drift check reads the file | Write scores to our own table too, if tracing is off in production |
+| `runs.finished_at` has no index | A day's runs are a few hundred rows | An index on `(status, finished_at)` when the table grows |
 
 ## 6. Glossary
 
@@ -1258,3 +1266,83 @@ strong model for everything would cost about ten times more for no gain on two c
 **Trade-offs.** Two models mean two prices and two outages to think about, and a calibration only holds for the set
 it was run with, so changing one route needs a new calibration. `--model` still means one model for all, so a single
 model can be tried without editing `.env`.
+
+### D89. The CI gate is the O2 harness on a fixed, dated model, with floors and margins (O4)
+
+**What.** `evals run --gate` takes its whole configuration from `evals/gate.yaml`: one dated model snapshot
+(`gpt-4.1-mini-2025-04-14`) for every evaluated role, the PII detectors, the classifier, all six scenarios, 5
+repetitions. `evals gate REPORT [--baseline B]` then checks each metric. **Floors** (`at_least`, `at_most`, optionally per
+scenario) need no baseline. **Regressions** (`max_drop`) fail only when O2's bootstrap says "regressed" *and* the drop is
+bigger than the margin. Safety metrics are 1.0 per scenario; the judge's scores only warn. A metric with no scores fails.
+Exit 1 is a failed gate, exit 2 a gate that can't decide (wrong model, wrong scenarios, broken policy).
+
+**Why.** A fixed model makes a moved score the PR's doing. An alias like `gpt-4.1-mini` can be repointed by the provider
+overnight, and the gate would blame the next PR. Floors catch breaks with any number of runs: a PR that breaks citation
+formatting takes `citation_validity` from 1.0 to 0.0 (the acceptance test). The bootstrap plus a margin keeps the gate
+quiet on noise, because a gate that fails on noise gets switched off. Failing closed on a missing metric stops
+"nothing measured" from reading as "nothing wrong".
+
+**Trade-offs.** It's lenient by design. A 0.3 drop that the bootstrap can't separate from noise passes. Only the floor
+stands behind it. Proving a cheaper model "no worse" needs a non-inferiority test (the interval's lower end above
+−margin), which needs many more runs than a PR can pay for. The bars are provisional until a real baseline exists.
+
+### D90. Two workflows: free tests on every PR, the paid gate by hand or by label (O4)
+
+**What.** `ci.yml` runs ruff and the whole test suite on every pull request with no secrets, and should be the required
+check. `eval-gate.yml` runs on `workflow_dispatch` or `pull_request: types: [labeled]` with
+`if: github.event.label.name == 'run-evals'`. It needs `OPENAI_API_KEY`, and its `permissions` are `contents: read`.
+Both check out the mocks repository next to this one, because `pyproject.toml` finds it at `../release-copilot-mocks`.
+
+**Why.** 30 real runs per push would cost minutes and dollars on every typo fix. GitHub reports a job skipped by a
+false `if:` as **success**. So a label-gated job can't be a required check: it would pass whenever nobody added the
+label. The free suite carries the guarantee, including the acceptance test with scripted models. The paid gate is a
+reviewer's tool for PRs that touch prompts, agents, documents or policies.
+
+**Trade-offs.** A reviewer can forget the label. Pull requests from forks get no secrets: someone runs the gate by hand
+on a trusted branch. `pull_request_target` would give fork PRs the secrets, and run their code with them; it's ruled
+out, and a test enforces that.
+
+### D91. Online evaluation is our own scheduled job, not Langfuse's evaluators (O4)
+
+**What.** `evals online --hours 24 --rate 0.1` reads the runs that succeeded in the window from the run store (P1)
+and each run's last checkpoint (the assessment and the stored document). It judges a sample with O3's judge and sends
+`online_<criterion>` scores to each run's trace in Langfuse. It saves the window to a file and, with `--reference`,
+checks drift. Exit 3 means an alert: the scheduler's failure notice is the page.
+
+**Why.** We probed Langfuse 4.76. It has a REST API for LLM-as-a-judge evaluators and rules with `sampling` and
+filters. But a judge prompt's variables map only from one observation's input, output or metadata. Our faithfulness
+judge needs the document *and* the evidence it was written from. In production the trace content is redacted or
+hidden (O1). A Langfuse evaluator would also run an uncalibrated prompt, not our rubric (D85). Code evaluators are
+refused on self-hosted ("not enabled for this deployment"). An evaluator without an LLM connection is created paused.
+Langfuse's score alerts still have a use: they can watch our `online_*` scores as a second line.
+
+**Trade-offs.** We run and schedule a job ourselves; nothing runs it yet. It reads production's database and sends the
+document and evidence to the judge's provider, the same data the writer already sent to its own.
+
+### D92. Sampling by a hash of the run id, scores with stable ids (O4)
+
+**What.** `sampled(run_id, rate)` takes the first 8 bytes of SHA-256(run_id) as a fraction of 2**64 and compares it
+with the rate. A score's id is `online-<run_id>-<criterion>`.
+
+**Why.** Two runs of the job over one window judge the same runs and overwrite the same scores, instead of paying
+twice for a different sample. The sample is nested: raising the rate from 5% to 10% adds runs and keeps the old ones,
+so the windows before and after stay comparable.
+
+**Trade-offs.** It's predictable: anyone who knows the rule knows which runs get judged. That's harmless here: the
+writer doesn't know its run id's hash, and judging never changes a run.
+
+### D93. Drift compares two windows judged by the same judge: the mean, the tail, and silence (O4)
+
+**What.** `detect_drift(reference, current, policy)` refuses windows judged by different judges or rubrics. For each
+criterion it raises one of three alerts:
+- `insufficient`: either window has fewer than `min_samples` scores. Nothing else is checked for that criterion.
+- `drop`: the bootstrap says the mean fell, by more than `max_drop`.
+- `low_scores`: the share of scores ≤ `low_score` grew by more than `max_low_share_increase`.
+
+**Why.** A new judge moves the scores by itself (O3 measured Opus about 1 point kinder than Haiku on faithfulness),
+and that would look like the product drifting. The mean hides a tail: most documents can improve while a few fall
+apart. Too few samples is an alert, because a broken sampler looks exactly like a quiet week.
+
+**Trade-offs.** The reference window is chosen by hand (a week after calibration, say) and gets old as releases
+change. This catches drift against that reference, not slow decay inside it. A rolling reference would follow slow
+decay down without ever alerting.

@@ -69,6 +69,10 @@ class RunStore(Protocol):
         """Every run of the release, by attempt."""
         ...
 
+    async def finished(self, since: datetime, until: datetime) -> list[RunRecord]:
+        """Runs that succeeded with ``since <= finished_at < until``, oldest first (O4's online evaluation)."""
+        ...
+
     def lock(self, release: str) -> AbstractAsyncContextManager[None]:
         """``async with store.lock(release):`` — raises ``RunInProgress`` at once if it is held elsewhere."""
         ...
@@ -103,6 +107,10 @@ class InMemoryRunStore:
 
     async def runs(self, release: str) -> list[RunRecord]:
         return sorted((r for r in self._runs.values() if r.release == release), key=lambda r: r.attempt)
+
+    async def finished(self, since: datetime, until: datetime) -> list[RunRecord]:
+        done = (r for r in self._runs.values() if r.status == "succeeded" and r.finished_at is not None and since <= r.finished_at < until)
+        return sorted(done, key=lambda r: (r.finished_at, r.run_id))
 
     @asynccontextmanager
     async def lock(self, release: str) -> AsyncIterator[None]:
@@ -170,6 +178,13 @@ class PostgresRunStore:
 
     async def runs(self, release: str) -> list[RunRecord]:
         return [_record(r) for r in await self._rows("SELECT {columns} FROM {table} WHERE release = %s ORDER BY attempt", (release,))]
+
+    async def finished(self, since: datetime, until: datetime) -> list[RunRecord]:
+        rows = await self._rows(
+            "SELECT {columns} FROM {table} WHERE status = 'succeeded' AND finished_at >= %s AND finished_at < %s ORDER BY finished_at, run_id",
+            (since, until),
+        )
+        return [_record(r) for r in rows]
 
     @asynccontextmanager
     async def lock(self, release: str) -> AsyncIterator[None]:
