@@ -115,6 +115,9 @@ class LLMSettings(_Section):
     # It should also be from another model family than the writer (``evals.judge.family_problem``), so it can have a
     # provider of its own (O3); ``judge_provider_for`` says which one a judge model is reached through.
     judge: RoleModel = Field(default_factory=lambda: RoleModel(model="o4-mini", timeout_seconds=120.0))
+    # A model for one criterion, where ``judge.model`` isn't good enough at it (e.g. relevance=claude-sonnet-5-5).
+    # It keeps the judge's other settings. The criterion names are checked by ``evals.judge.Judges``.
+    judge_by_criterion: dict[str, str] = Field(default_factory=dict)
     judge_provider: JudgeProvider = "auto"
     # openai_compatible: any OpenAI-compatible endpoint and its key (Gemini, a LiteLLM proxy, a local server).
     judge_base_url: AnyHttpUrl | None = None
@@ -149,16 +152,17 @@ class LLMSettings(_Section):
 
         if (self.judge_base_url is None) != (self.judge_api_key is None):
             raise ValueError("judge_base_url and judge_api_key must be set together")  # or a key would go to the wrong provider
-        judge_provider = judge_provider_for(self, self.judge.model)
-        if judge_provider == "openai_compatible" and self.judge_base_url is None:
+        judges = {self.judge.model, *self.judge_by_criterion.values()}
+        providers = {judge_provider_for(self, model) for model in judges}
+        if "openai_compatible" in providers and self.judge_base_url is None:
             raise ValueError("judge_provider openai_compatible needs judge_base_url and judge_api_key")
-        if judge_provider != "openai_compatible" and self.judge_base_url is not None:
-            raise ValueError(f"judge_base_url is set but the judge goes to {judge_provider}: set judge_provider to openai_compatible, or remove it")
-        if judge_provider == "anthropic" and self.judge.temperature is not None:
+        if self.judge_base_url is not None and providers != {"openai_compatible"}:
+            raise ValueError(f"judge_base_url is set but a judge goes to {', '.join(sorted(providers - {'openai_compatible'}))}: set judge_provider to openai_compatible, or remove it")
+        if "anthropic" in providers and self.judge.temperature is not None:
             raise ValueError("a Claude judge takes no temperature: current Claude models refuse it (use judge_effort)")
         if missing:
             raise ValueError(f"{self.provider} provider requires: {', '.join(missing)}")
-        if not self.allow_judge_same_as_writer and self.judge.model == self.writer.model:
+        if not self.allow_judge_same_as_writer and self.writer.model in judges:
             raise ValueError("judge model must differ from writer model unless allow_judge_same_as_writer is true")
         return self
 

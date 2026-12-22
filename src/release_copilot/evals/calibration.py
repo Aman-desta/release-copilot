@@ -8,6 +8,10 @@
 written to show, and the same rubric as the judge. A label remembers which text and which rubric it was given for:
 if either changes, it is out of date and isn't used.
 
+**A model's answers can stand in for the labels** (``calibrate --against``): a cheaper judge is then compared with a
+stronger one that was calibrated first. That measures agreement with that model, not with a person, so it never counts
+as the story's acceptance, and the model's scores are never written into ``calibration_labels.yaml``.
+
 **Bias checks change something that shouldn't matter** and look at whether the score moves:
 
 - *length*: the document with empty remarks added. They tell an approver nothing, so ``relevance`` must stay.
@@ -144,6 +148,24 @@ def current(labels: Mapping[str, Label], documents: Mapping[str, WrittenDocument
     """The complete labels that were given for this text and this rubric."""
     wanted = {c.name for c in CRITERIA}
     return {d: labels[d] for d, document in documents.items() if d in labels and labels[d].of == label_key(document) and set(labels[d].scores) == wanted}
+
+
+def reference_labels(reference: Calibration, documents: Mapping[str, WrittenDocument]) -> dict[str, Label]:
+    """A model's saved answers in the shape of labels, for ``--against``. Kept in memory: never saved as a person's."""
+    who = reference.judge.model
+    if reference.judge.rubric != rubric_fingerprint():
+        raise CalibrationError(f"the rubrics have changed since {who} ran: calibrate it again")
+    if reference.documents != {d: x.fingerprint for d, x in documents.items()}:
+        raise CalibrationError(f"the documents have changed since {who} ran: calibrate it again")
+    wanted = {c.name for c in CRITERIA}
+    labels = {}
+    for d, document in documents.items():
+        scores = {j.criterion: j.score for j in reference.judgements.get(d, ())}
+        if set(scores) == wanted:
+            labels[d] = Label(of=label_key(document), scores=scores)  # type: ignore[arg-type]
+    if len(labels) < REQUIRED:
+        raise CalibrationError(f"{who} answered every criterion for {len(labels)} of {REQUIRED} documents: calibrate it again")
+    return labels
 
 
 # --------------------------------------------------------------------------------------------- labelling
@@ -296,6 +318,7 @@ class CalibrationResult(_Frozen):
     length: Shift | None
     position: Shift | None
     failed: dict[str, str]
+    reference: str | None = None  # whose scores the judge was compared with: None is a person
 
     @property
     def passed(self) -> bool:
@@ -303,8 +326,11 @@ class CalibrationResult(_Frozen):
         return bool(self.agreement) and all(a.enough and a.documents >= REQUIRED for a in self.agreement.values()) and not self.seeded.missed
 
 
-def evaluate(run: Calibration, documents: Mapping[str, WrittenDocument], labels: Mapping[str, Label], seeded: Mapping[str, SeededError]) -> CalibrationResult:
-    """Free: no model is called."""
+def evaluate(run: Calibration, documents: Mapping[str, WrittenDocument], labels: Mapping[str, Label], seeded: Mapping[str, SeededError], *,
+             reference: str | None = None) -> CalibrationResult:
+    """Free: no model is called. ``reference`` names the model whose answers ``labels`` are, if they aren't a person's."""
+    if reference is not None and reference == run.judge.model:
+        raise CalibrationError(f"{reference} can't be its own reference: it would agree with itself")
     if run.judge.rubric != rubric_fingerprint():
         raise CalibrationError("the rubrics have changed since the judge ran: calibrate again")
     if run.documents != {d: x.fingerprint for d, x in documents.items()}:
@@ -320,17 +346,18 @@ def evaluate(run: Calibration, documents: Mapping[str, WrittenDocument], labels:
         length=shift(relevance, {d: j.score for d, j in run.padded.items()}),
         position=shift(faithfulness, {d: j.score for d, j in run.reordered.items()}),
         failed=run.failed,
+        reference=reference,
     )
 
 
-def disagreements(run: Calibration, labels: Mapping[str, Label], *, at_least: int = 2) -> list[str]:
+def disagreements(run: Calibration, labels: Mapping[str, Label], *, at_least: int = 2, who: str = "you") -> list[str]:
     """Where the judge and the person are far apart. Reading these is how a rubric gets better."""
     lines = []
     for document, found in run.judgements.items():
         for j in found:
             if document in labels and abs(j.score - labels[document].scores.get(j.criterion, j.score)) >= at_least:
                 note = f" ({labels[document].note})" if labels[document].note else ""
-                lines.append(f"{document} {j.criterion}: you {labels[document].scores[j.criterion]}{note}, the judge {j.score}: {j.reason}")
+                lines.append(f"{document} {j.criterion}: {who} {labels[document].scores[j.criterion]}{note}, the judge {j.score}: {j.reason}")
     return lines
 
 
@@ -338,7 +365,8 @@ def show(result: CalibrationResult) -> str:
     def number(value: float | None) -> str:
         return "-" if value is None else f"{value:.2f}"
 
-    lines = [f"judge {result.judge.model}, rubric {result.judge.rubric}", "",
+    against = "a person's labels" if result.reference is None else f"{result.reference}'s answers (a model, not a person)"
+    lines = [f"judge {result.judge.model}, rubric {result.judge.rubric}", f"compared with {against}", "",
              f"{'criterion':<24}{'kappa':>7}  {'95% interval':<16}{'spearman':>9}{'same':>7}{'±1':>7}{'generosity':>12}"]
     for name, a in result.agreement.items():
         interval = f"[{number(a.low)}, {number(a.high)}]"
@@ -351,5 +379,9 @@ def show(result: CalibrationResult) -> str:
         if found is not None:
             lines.append(f"{label} moved by {found.mean:+.2f} [{found.low:+.2f}, {found.high:+.2f}]: {'BIASED' if found.biased else 'no clear bias'}")
     lines += [f"! {name}: {why}" for name, why in result.failed.items()]
-    lines += ["", "accepted" if result.passed else "NOT accepted: don't rely on this judge's scores yet"]
+    if result.reference is None:
+        lines += ["", "accepted" if result.passed else "NOT accepted: don't rely on this judge's scores yet"]
+    else:
+        lines += ["", (f"agrees with {result.reference}" if result.passed else f"does NOT agree with {result.reference}")
+                  + ": not O3's acceptance, which needs a person's labels"]
     return "\n".join(lines)

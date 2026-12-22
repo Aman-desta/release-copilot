@@ -1111,6 +1111,13 @@ good. Kappa and not only Spearman, because O4 will compare scores with a thresho
 that is always one point too kind. Labels carry the fingerprint of their text and rubric: a label for something else
 is not evidence. The documents pass the A4 validator, so they test what the judge adds to it.
 
+**Update: a model can stand in as the reference.** `calibrate --against MODEL` compares a judge with another model's
+saved calibration instead of the person's labels, so cheap judges can be chosen by how closely they follow Opus while
+the human labels are still being argued over (the first Opus run agreed with them at kappa 0.27 on faithfulness,
+mostly because the labels penalised omissions the rubric leaves out). It never prints "accepted" and never writes
+the model's scores into the labels file: agreeing with a model measures consistency, not correctness, so O3's
+acceptance still needs a person.
+
 ### D86. Bias is measured by changing what shouldn't matter (O3)
 
 **What.** Relevance is judged again with empty remarks added, and faithfulness with the evidence in the opposite
@@ -1235,3 +1242,19 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 - **Append-only migration:** a schema migration that must never change once it has run in production.
 - **Schema snapshot:** a saved copy of what the model sees of a tool, compared in tests.
 - **`InjectedToolArg`:** a LangChain tool argument filled in by the system, hidden from the model's schema.
+
+### D88. Each criterion goes to the cheapest judge that passed calibration on it (O3)
+
+**What.** `llm.judge_by_criterion` gives a criterion a model of its own; the others use `llm.judge.model`. Today:
+Haiku 5.5 for faithfulness and rollback, Sonnet 5.5 for relevance. The set has one name
+(`claude-haiku-5-5+relevance=claude-sonnet-5-5`) and is calibrated as one judge.
+
+**Why.** The criteria aren't equally hard. Rollback is a checklist of four parts: Haiku agreed with Opus at 0.99.
+Relevance asks whether a missing thing would change an approver's decision: Haiku turned the number of gaps it
+listed into the score (one gap 3, two or more 2) and agreed with Opus at 0.11. A reworded rubric did not change that
+(0.07 against the labels); Sonnet with the unchanged rubric reached 0.71 against the labels and 0.74 against Opus. One
+strong model for everything would cost about ten times more for no gain on two criteria.
+
+**Trade-offs.** Two models mean two prices and two outages to think about, and a calibration only holds for the set
+it was run with, so changing one route needs a new calibration. `--model` still means one model for all, so a single
+model can be tried without editing `.env`.

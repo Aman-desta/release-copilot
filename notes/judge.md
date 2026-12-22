@@ -92,6 +92,20 @@ Five documents. You: `1 2 3 4 5`. The judge: `2 3 4 5 5`.
 - A label is for one text and one rubric. Change either and the label is out of date, so it has to be given again.
 - Never fill the file in with a model. The judge would then be compared with a model, and the number would mean nothing.
 
+## A model as the reference (`--against`)
+
+In early development the cheap judges are compared with Opus instead of with you:
+
+```bash
+uv run python -m release_copilot.evals calibrate --model claude-opus-5-5 --same-family   # once: the reference (about $4)
+uv run python -m release_copilot.evals calibrate --model claude-haiku-5-5 --same-family --against claude-opus-5-5
+```
+
+- Opus's saved answers (`data/evals/calibration-claude-opus-5-5.json`) take the place of your labels, in memory only. Your labels file is not touched.
+- The seeded errors and the bias checks don't use labels, so they mean the same as before.
+- The result says "agrees with claude-opus-5-5", never "accepted". High kappa only means the cheap judge scores like Opus. It does not mean Opus is right: on faithfulness Opus and you agreed at kappa 0.27.
+- A model can't be its own reference, and the reference must be calibrated on the same documents and rubric.
+
 If the judge disagrees with you by 2 or more, `calibrate` prints both reasons. Read those first: often the rubric
 is unclear, and fixing it helps more than changing the model.
 
@@ -121,6 +135,22 @@ claude.ai; no key to keep), or put a Console API key in `RELEASE_COPILOT_LLM__AN
 more, since thinking is billed as output. The judge answers through Claude's **structured outputs** (a JSON schema),
 because a forced tool call, LangChain's default, is refused by current Claude models. There is no fallback to another
 model: a judge's scores only mean something if one model gave them all.
+
+**A judge per criterion.** One model doesn't have to judge everything. Calibration showed (2026-12-22) that Haiku 5.5
+checks a rollback list as well as Opus (kappa 0.99) but scores relevance by counting gaps (0.11), while Sonnet 5.5
+weighs them (0.74 against Opus, 0.71 against you). So relevance goes to Sonnet and the rest to Haiku:
+
+```bash
+RELEASE_COPILOT_LLM__JUDGE__MODEL=claude-haiku-5-5
+RELEASE_COPILOT_LLM__JUDGE_BY_CRITERION__RELEVANCE=claude-sonnet-5-5
+```
+
+- The set has one name, `claude-haiku-5-5+relevance=claude-sonnet-5-5`, and is calibrated as a whole: its file is
+  `data/evals/calibration-claude-haiku-5-5+relevance=claude-sonnet-5-5.json`.
+- A routed model keeps the judge's other settings (effort, timeout), and the same checks apply to it: family, not
+  the writer's model, no temperature for Claude.
+- `--model X` is one model for every criterion: it ignores the routes, for trying a single model.
+- A misspelt criterion stops the command before anything is built or spent.
 
 **Trap:** Claude wrote the 20 calibration documents. A Claude judge is right for `gpt-4.1`'s documents, but here it
 would grade its own family, so `calibrate` asks for `--same-family` there too. Documents from real runs would solve

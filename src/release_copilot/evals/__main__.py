@@ -13,6 +13,7 @@ The judge (O3). ``judge`` and ``calibrate`` call a real LLM too, but not the moc
     uv run python -m release_copilot.evals label                                    # you score 20 documents, 1 to 5
     uv run python -m release_copilot.evals calibrate                                # can this judge be trusted?
     uv run python -m release_copilot.evals calibrate --saved                        # the same answers, newer labels: free
+    uv run python -m release_copilot.evals calibrate --model M --against claude-opus-5-5   # a cheaper judge against Opus
     uv run python -m release_copilot.evals judge data/evals/base.json               # judge a saved report's documents
 """
 
@@ -25,7 +26,7 @@ from functools import partial
 from pathlib import Path
 
 from release_copilot.agents.workers import span_names
-from release_copilot.config import get_settings
+from release_copilot.config import LLMSettings, get_settings
 from release_copilot.evals.calibration import (
     Calibration,
     CalibrationError,
@@ -38,6 +39,7 @@ from release_copilot.evals.calibration import (
     load_documents,
     load_labels,
     load_seeded,
+    reference_labels,
     save_labels,
     written_by,
 )
@@ -50,7 +52,14 @@ from release_copilot.evals.compare import (
 )
 from release_copilot.evals.dataset import DatasetError, load_dataset
 from release_copilot.evals.deepeval_metrics import DeepEvalMissing, library_scores
-from release_copilot.evals.judge import Judge, JudgeInfo, family_problem, judge_all
+from release_copilot.evals.judge import (
+    Judge,
+    JudgeInfo,
+    Judges,
+    family_problem,
+    judge_all,
+    routed_name,
+)
 from release_copilot.evals.observe import RunObservation
 from release_copilot.evals.publish import (
     ExperimentAttributes,
@@ -60,7 +69,7 @@ from release_copilot.evals.publish import (
     experiment_span,
 )
 from release_copilot.evals.report import judged, load, problems, rescore, save, table
-from release_copilot.evals.rubrics import CRITERIA
+from release_copilot.evals.rubrics import BY_NAME, CRITERIA
 from release_copilot.evals.runner import (
     EvalError,
     Harness,
@@ -106,6 +115,7 @@ def _args(argv: list[str] | None = None) -> argparse.Namespace:
     judging.add_argument("--no-publish", action="store_true", help="don't send the scores to Langfuse")
     calibrating = commands.add_parser("calibrate", help="compare the judge with your labels (calls a real LLM)")
     calibrating.add_argument("--saved", action="store_true", help="use the judge's saved answers: free")
+    calibrating.add_argument("--against", metavar="MODEL", help="compare with this model's saved calibration instead of your labels")
     for command in (judging, calibrating):
         command.add_argument("--model", help="the judge; default: the judge role's model")
         command.add_argument("--parallel", type=int, default=4, help="calls at a time")
@@ -171,18 +181,40 @@ def _publish(name: str, send, what: str) -> None:
         print(f"{name}: not published: {exc}")
 
 
-def _judge(model: str | None, writers: set[str], *, same_family: bool) -> tuple[Judge, UsageTracker]:
-    """The judge role's model, after checking that it doesn't grade its own family's work."""
+def _judge_settings(model: str | None) -> LLMSettings:
+    """The judge's settings. ``--model`` is one model for every criterion: it replaces ``judge_by_criterion`` too."""
     llm = get_settings().llm
     if model:
-        llm = llm.model_copy(update={"judge": llm.judge.model_copy(update={"model": model})})
-    found = [p for p in (family_problem(llm.judge.model, w) for w in sorted(writers)) if p]
+        llm = llm.model_copy(update={"judge": llm.judge.model_copy(update={"model": model}), "judge_by_criterion": {}})
+    unknown = sorted(set(llm.judge_by_criterion) - set(BY_NAME))
+    if unknown:  # before anything is built or spent
+        raise EvalError(f"judge_by_criterion names no such criterion: {', '.join(unknown)} (there are {', '.join(BY_NAME)})")
+    return llm
+
+
+def _judge_name(model: str | None) -> str:
+    llm = _judge_settings(model)
+    return routed_name(llm.judge.model, llm.judge_by_criterion)
+
+
+def _judge(model: str | None, writers: set[str], *, same_family: bool) -> tuple[Judge, UsageTracker]:
+    """The judge role's models, after checking that none grades its own family's work."""
+    llm = _judge_settings(model)
+    names = sorted({llm.judge.model, *llm.judge_by_criterion.values()})
+    found = [p for p in (family_problem(n, w) for n in names for w in sorted(writers)) if p]
     if found and not same_family:
         raise EvalError(f"{'; '.join(found)}. Choose another judge (--model; a claude- model goes to Anthropic, see notes/judge.md) or accept it with --same-family")
     for problem in found:
         print(f"! {problem}: its scores may be too kind")
     usage = UsageTracker()
-    return Judge(build_chat_model("judge", llm), name=llm.judge.model, callbacks=[usage]), usage
+
+    def one(name: str) -> Judge:
+        settings = llm.model_copy(update={"judge": llm.judge.model_copy(update={"model": name})})
+        return Judge(build_chat_model("judge", settings), name=name, callbacks=[usage])
+
+    default = one(llm.judge.model)
+    routes = {c: one(m) for c, m in llm.judge_by_criterion.items() if m != llm.judge.model}
+    return (Judges(default, routes) if routes else default), usage
 
 
 def _spent(usage: UsageTracker) -> str:
@@ -214,12 +246,21 @@ async def _judge_report(args: argparse.Namespace) -> None:
 
 
 async def _calibrate(args: argparse.Namespace) -> None:
-    documents, seeded, labels = load_documents(), load_seeded(), load_labels()
-    name = args.model or get_settings().llm.judge.model
+    documents, seeded = load_documents(), load_seeded()
+    name = _judge_name(args.model)
     path = OUT / f"calibration-{name.replace('/', '_')}.json"
-    labelled = len(current(labels, documents))
-    if labelled < len(documents):  # before the money is spent
-        raise CalibrationError(f"{labelled} of {len(documents)} documents have a current label: run `evals label` first")
+    if args.against:  # everything is checked before the money is spent
+        if args.against == name:
+            raise CalibrationError(f"{name} can't be its own reference: it would agree with itself")
+        reference = OUT / f"calibration-{args.against.replace('/', '_')}.json"
+        if not reference.exists():
+            raise CalibrationError(f"{args.against} has no saved calibration: run `evals calibrate --model {args.against}` first")
+        labels = reference_labels(Calibration.model_validate_json(reference.read_text(encoding="utf-8")), documents)
+    else:
+        labels = load_labels()
+        labelled = len(current(labels, documents))
+        if labelled < len(documents):
+            raise CalibrationError(f"{labelled} of {len(documents)} documents have a current label: run `evals label` first")
     if args.saved:
         run = Calibration.model_validate_json(path.read_text(encoding="utf-8"))
     else:
@@ -228,8 +269,8 @@ async def _calibrate(args: argparse.Namespace) -> None:
         run = await calibrate(judge, documents, seeded, parallel=args.parallel)
         save(run, path)
         print(f"{_spent(usage)}\nsaved: {path}\n")
-    print(show_calibration(evaluate(run, documents, labels, seeded)))
-    for line in disagreements(run, labels):
+    print(show_calibration(evaluate(run, documents, labels, seeded, reference=args.against)))
+    for line in disagreements(run, labels, who=args.against or "you"):
         print(f"? {line}")
 
 

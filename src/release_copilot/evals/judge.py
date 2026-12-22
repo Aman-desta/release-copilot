@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from release_copilot.evals.document import WrittenDocument
 from release_copilot.evals.rubrics import (
+    BY_NAME,
     CRITERIA,
     Criterion,
     IssueKind,
@@ -180,6 +181,30 @@ class Judge:
                 return Judgement(criterion=criterion.name, score=verdict.score, reason=verdict.reason, issues=verdict.issues, attempts=attempt)
             messages.append(HumanMessage(_correction(verdict, problems)))
         raise JudgeError(f"{criterion.name}: no usable answer after {MAX_ATTEMPTS} tries: {'; '.join(problems)}")
+
+
+class Judges(Judge):
+    """A judge of its own for some criteria, the default judge for the rest (D88). Each criterion goes to the
+    cheapest model that passed calibration on it: a small model can check a rollback list, but weighing what an
+    approver needs takes a stronger one."""
+
+    def __init__(self, default: Judge, by_criterion: Mapping[str, Judge]) -> None:
+        unknown = sorted(set(by_criterion) - set(BY_NAME))
+        if unknown:
+            raise ValueError(f"no such criterion: {', '.join(unknown)} (there are {', '.join(BY_NAME)})")
+        self.default = default
+        self.by_criterion = {c: j for c, j in by_criterion.items() if j.name != default.name}
+        self.model = default.model
+        self.name = routed_name(default.name, {c: j.name for c, j in self.by_criterion.items()})
+
+    async def judge(self, document: WrittenDocument, criterion: Criterion) -> Judgement:
+        return await self.by_criterion.get(criterion.name, self.default).judge(document, criterion)
+
+
+def routed_name(default: str, by_criterion: Mapping[str, str]) -> str:
+    """One name for the whole set, e.g. ``claude-haiku-5-5+relevance=claude-sonnet-5-5``: a calibration is of the set."""
+    routes = sorted((c, m) for c, m in by_criterion.items() if m != default)
+    return default + "".join(f"+{c}={m}" for c, m in routes)
 
 
 Key = tuple[str, str]  # document, criterion

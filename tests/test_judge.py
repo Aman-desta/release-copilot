@@ -9,7 +9,7 @@ import json
 import os
 import subprocess
 import sys
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import openai
@@ -40,6 +40,7 @@ from release_copilot.evals.calibration import (
     load_labels,
     load_seeded,
     padded,
+    reference_labels,
     reordered,
     save_labels,
     seeded_result,
@@ -55,10 +56,12 @@ from release_copilot.evals.judge import (
     JudgeInfo,
     JudgeIssue,
     Judgement,
+    Judges,
     Verdict,
     family_problem,
     judge_all,
     model_family,
+    routed_name,
     verdict_problems,
 )
 from release_copilot.evals.publish import LangfusePublisher
@@ -358,6 +361,8 @@ def test_a_claude_judge_goes_to_anthropic_and_others_where_they_are_configured(m
     ({"JUDGE_PROVIDER": "openai_compatible"}, "needs judge_base_url"),
     ({"JUDGE_PROVIDER": "anthropic", "JUDGE_BASE_URL": "https://judge.example/v1/", "JUDGE_API_KEY": "k"}, "goes to anthropic"),
     ({"JUDGE__MODEL": "claude-opus-5-5", "JUDGE__TEMPERATURE": "0"}, "no temperature"),
+    ({"JUDGE_BY_CRITERION__RELEVANCE": "claude-sonnet-5-5", "JUDGE__MODEL": "o4-mini", "JUDGE__TEMPERATURE": "0"}, "no temperature"),
+    ({"JUDGE_BY_CRITERION__RELEVANCE": "gpt-4.1", "WRITER__MODEL": "gpt-4.1"}, "must differ from writer"),
 ])
 def test_judge_settings_that_cannot_work_are_refused(mock_env, env, error):
     with pytest.raises(SettingsError, match=error):
@@ -542,6 +547,45 @@ def test_a_label_for_another_text_or_rubric_does_not_count(monkeypatch):
     assert current(labels, documents) == {}
 
 
+async def test_a_criterion_can_have_a_judge_of_its_own():
+    small, small_model = judge_of(verdict(5), verdict(5), name="small")
+    big, big_model = judge_of(verdict(4, MISSING), name="big")
+    judges = Judges(small, {"relevance": big})
+    assert judges.name == "small+relevance=big" and judges.model is small.model, "a calibration is of the whole set"
+    assert (await judges.judge(DOC, RELEVANCE)).score == 4 and len(big_model.calls) == 1
+    assert (await judges.judge(DOC, FAITHFULNESS)).score == 5 and (await judges.judge(DOC, ROLLBACK)).score == 5
+    assert len(small_model.calls) == 2 and len(big_model.calls) == 1
+    with pytest.raises(ValueError, match="no such criterion: relevant"):
+        Judges(small, {"relevant": big})
+    assert Judges(small, {"relevance": judge_of(name="small")[0]}).name == "small", "the default under another name is no route"
+
+
+def test_the_set_is_named_the_same_whatever_the_order():
+    assert routed_name("h", {"relevance": "s", "faithfulness": "o"}) == routed_name("h", {"faithfulness": "o", "relevance": "s"}) == "h+faithfulness=o+relevance=s"
+    assert routed_name("h", {"relevance": "h"}) == "h"
+
+
+def test_the_settings_route_relevance_and_model_replaces_every_route(mock_env, stub_anthropic, monkeypatch):
+    _llm(mock_env, JUDGE__MODEL="claude-haiku-5-5", JUDGE_BY_CRITERION__RELEVANCE="claude-sonnet-5-5")
+    monkeypatch.setattr("release_copilot.evals.__main__.get_settings", get_settings)
+    judge, _ = _judge(None, {"gpt-4.1"}, same_family=False)
+    assert isinstance(judge, Judges) and judge.name == "claude-haiku-5-5+relevance=claude-sonnet-5-5"
+    assert cast(StubChatAnthropic, judge.by_criterion["relevance"].model).kwargs["model"] == "claude-sonnet-5-5"
+    assert cast(StubChatAnthropic, judge.default.model).kwargs["model"] == "claude-haiku-5-5"
+    one, _ = _judge("claude-opus-5-5", {"gpt-4.1"}, same_family=False)
+    assert not isinstance(one, Judges) and one.name == "claude-opus-5-5", "--model is one model for every criterion"
+    _llm(mock_env, JUDGE_BY_CRITERION__RELEVANCE="gpt-4.1-mini")
+    with pytest.raises(EvalError, match="gpt-4.1-mini and gpt-4.1 are both openai"):
+        _judge(None, {"gpt-4.1"}, same_family=False)
+
+
+def test_a_misspelt_criterion_stops_before_anything_is_spent(mock_env, monkeypatch):
+    _llm(mock_env, JUDGE_BY_CRITERION__RELEVANT="claude-sonnet-5-5")
+    monkeypatch.setattr("release_copilot.evals.__main__.build_chat_model", lambda *a: pytest.fail("no model may be built"))
+    with pytest.raises(SystemExit, match="no such criterion: relevant"):
+        main(["calibrate"])
+
+
 # -------------------------------------------------------------------------------------------- calibration
 
 
@@ -606,6 +650,50 @@ def test_calibrate_stops_without_labels_before_it_spends_anything(mock_env, monk
     monkeypatch.setattr("release_copilot.evals.__main__.build_chat_model", lambda *a: pytest.fail("no model may be built"))
     with pytest.raises(SystemExit, match="evals label"):
         main(["calibrate"])
+
+
+async def test_a_cheaper_judge_can_be_compared_with_a_stronger_models_answers():
+    documents, seeded = load_documents(), load_seeded()
+    scores = {d: 1 + i % 5 for i, d in enumerate(documents)}
+    strong = await calibrate(Oracle(scores), documents, seeded)
+    strong = strong.model_copy(update={"judge": strong.judge.model_copy(update={"model": "strong"})})
+    labels = reference_labels(strong, documents)
+    assert {d: label.scores["faithfulness"] for d, label in labels.items()} == scores
+    assert current(labels, documents) == labels, "they stand in for complete, current labels"
+    cheap = await calibrate(Oracle(scores), documents, seeded)
+    result = evaluate(cheap, documents, labels, seeded, reference="strong")
+    assert result.passed and result.reference == "strong"
+    text = show(result)
+    assert "strong's answers (a model, not a person)" in text and "not O3's acceptance" in text
+    assert "\naccepted" not in text, "agreeing with a model is never the story's acceptance"
+    off = await calibrate(Oracle({d: 6 - s for d, s in scores.items()}), documents, seeded)
+    assert any(line.startswith("doc-01 faithfulness: strong ") for line in disagreements(off, labels, who="strong"))
+
+
+async def test_a_reference_must_be_complete_current_and_another_model(monkeypatch):
+    documents, seeded = load_documents(), load_seeded()
+    run = await calibrate(Oracle(dict.fromkeys(documents, 3)), documents, seeded)
+    with pytest.raises(CalibrationError, match="its own reference"):
+        evaluate(run, documents, reference_labels(run, documents), seeded, reference="oracle")
+    gappy = run.model_copy(update={"judgements": {d: found for d, found in run.judgements.items() if d != "doc-01"}})
+    with pytest.raises(CalibrationError, match="19 of 20"):
+        reference_labels(gappy, documents)
+    with pytest.raises(CalibrationError, match="documents have changed since oracle"):
+        reference_labels(run, {**documents, "doc-01": DOC})
+    monkeypatch.setattr("release_copilot.evals.calibration.rubric_fingerprint", lambda: "other")
+    with pytest.raises(CalibrationError, match="rubrics have changed since oracle"):
+        reference_labels(run, documents)
+
+
+def test_against_checks_the_reference_before_it_spends_anything(mock_env, monkeypatch, tmp_path):
+    monkeypatch.setattr("release_copilot.evals.__main__.OUT", tmp_path)
+    monkeypatch.setattr("release_copilot.evals.__main__.load_labels", lambda: pytest.fail("a person's labels aren't needed"))
+    monkeypatch.setattr("release_copilot.evals.__main__.build_chat_model", lambda *a: pytest.fail("no model may be built"))
+    with pytest.raises(SystemExit, match="no saved calibration"):
+        main(["calibrate", "--model", "cheap", "--against", "strong"])
+    with pytest.raises(SystemExit, match="its own reference"):
+        main(["calibrate", "--model", "strong", "--against", "strong"])
+    assert not (tmp_path / "calibration-cheap.json").exists()
 
 
 # ---------------------------------------------------------------------------------------- judging a report
