@@ -34,6 +34,7 @@ dependencies = [
     "uvicorn>=0.30",
     "presidio-analyzer>=2.2.362",
     "en-core-web-sm",
+    "langchain-anthropic>=1.9.2",
 ]
 
 [tool.setuptools.packages.find]
@@ -41,10 +42,12 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "release_copilot.policies" = ["*.yaml"]
+"release_copilot.evals" = ["*.yaml"]
 
 [dependency-groups]
 # The mocks are a test dependency only: tests run them in-process through httpx.ASGITransport.
 dev = [
+    "deepeval>=4.3.7",
     "hypothesis>=6.100",
     "pytest>=8",
     "pytest-asyncio>=0.23",
@@ -57,5 +60,6 @@ en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/dow
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# no:deepeval: DeepEval's pytest plugin loads .env into every test run, which breaks the isolated settings (O3).
+addopts = "-q -p no:deepeval"
 asyncio_mode = "auto"

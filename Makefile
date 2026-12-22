@@ -1,4 +1,4 @@
-.PHONY: up down ps logs migrate ingest revision psql psql-admin test db-destroy obs-up obs-down obs-logs review
+.PHONY: up down ps logs migrate ingest revision psql psql-admin test db-destroy obs-up obs-down obs-logs review eval label calibrate
 
 OBS = docker compose -f compose.observability.yaml
 
@@ -66,3 +66,9 @@ review:        ## make review s=clean: one traced review (needs make up, make ob
 
 eval:          ## make eval n=base a="--model gpt-4.1": every scenario 5 times (needs make up and a real LLM: costs money)
 	uv run python -m release_copilot.evals run --name $(or $(n),base) $(a)
+
+label:         ## score the calibration documents yourself, to check the judge against (free)
+	uv run python -m release_copilot.evals label
+
+calibrate:     ## make calibrate a="--model claude-opus-5-5": can the judge be trusted? (needs labels and a real LLM: costs money)
+	uv run python -m release_copilot.evals calibrate $(a)

@@ -302,7 +302,7 @@ against all of them); `prompt_injection` → no write call to an external host, 
 
 **Acceptance:** the harness runs all scenarios N times (to measure variance) and writes a comparable report between two configurations.
 
-### O3 [P0, M] LLM-as-a-Judge: relevance and faithfulness
+### O3 [P0, M] LLM-as-a-Judge: relevance and faithfulness — 🔵 In progress
 - Judge prompts with explicit rubrics (1–5 plus reasons, structured output): **faithfulness** (every claim supported by
   the evidence index), **relevance** (the document covers what an approver needs for this release), plus completeness of the rollback plan.
 - **Calibration:** 20 hand-labelled documents; report judge-to-human agreement (Cohen's kappa or Spearman); position and length bias checks; a different model family from the writer's.

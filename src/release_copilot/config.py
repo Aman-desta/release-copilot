@@ -82,6 +82,9 @@ class RoleModel(_Section):
     timeout_seconds: float | None = None  # None = LLMSettings.timeout_seconds
 
 
+JudgeProvider = Literal["auto", "writer", "anthropic", "openai_compatible"]
+
+
 class LLMSettings(_Section):
     provider: Literal["openai", "azure_openai", "litellm", "fake"] = "openai"
 
@@ -109,8 +112,17 @@ class LLMSettings(_Section):
         default_factory=lambda: RoleModel(model="gpt-4.1", fallback="gpt-4.1-mini", temperature=0.0, timeout_seconds=120.0)
     )
     # The judge must be at least as capable as the writer it grades; a reasoning model, so no temperature.
-    # Prefer a different model family than the writer once a second provider is configured.
+    # It should also be from another model family than the writer (``evals.judge.family_problem``), so it can have a
+    # provider of its own (O3); ``judge_provider_for`` says which one a judge model is reached through.
     judge: RoleModel = Field(default_factory=lambda: RoleModel(model="o4-mini", timeout_seconds=120.0))
+    judge_provider: JudgeProvider = "auto"
+    # openai_compatible: any OpenAI-compatible endpoint and its key (Gemini, a LiteLLM proxy, a local server).
+    judge_base_url: AnyHttpUrl | None = None
+    judge_api_key: SecretStr | None = None
+    # anthropic: Claude through Anthropic's own SDK. The key is optional: without it the SDK uses its own sign-in
+    # (``ant auth login``) or ANTHROPIC_API_KEY in the environment. ``judge_effort``: how hard Claude thinks first.
+    anthropic_api_key: SecretStr | None = None
+    judge_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
     allow_judge_same_as_writer: bool = False
     # G1: the prompt-injection classifier. Small and cheap: it reads every long untrusted text once.
     guard: RoleModel = Field(default_factory=lambda: RoleModel(model="gpt-4.1-nano", temperature=0.0))
@@ -135,11 +147,32 @@ class LLMSettings(_Section):
             if self.litellm_api_key is None or not self.litellm_api_key.get_secret_value():
                 missing.append("litellm_api_key")
 
+        if (self.judge_base_url is None) != (self.judge_api_key is None):
+            raise ValueError("judge_base_url and judge_api_key must be set together")  # or a key would go to the wrong provider
+        judge_provider = judge_provider_for(self, self.judge.model)
+        if judge_provider == "openai_compatible" and self.judge_base_url is None:
+            raise ValueError("judge_provider openai_compatible needs judge_base_url and judge_api_key")
+        if judge_provider != "openai_compatible" and self.judge_base_url is not None:
+            raise ValueError(f"judge_base_url is set but the judge goes to {judge_provider}: set judge_provider to openai_compatible, or remove it")
+        if judge_provider == "anthropic" and self.judge.temperature is not None:
+            raise ValueError("a Claude judge takes no temperature: current Claude models refuse it (use judge_effort)")
         if missing:
             raise ValueError(f"{self.provider} provider requires: {', '.join(missing)}")
         if not self.allow_judge_same_as_writer and self.judge.model == self.writer.model:
             raise ValueError("judge model must differ from writer model unless allow_judge_same_as_writer is true")
         return self
+
+
+def judge_provider_for(llm: LLMSettings, model: str) -> Literal["writer", "anthropic", "openai_compatible"]:
+    """Where a judge ``model`` is sent. ``auto``: to ``judge_base_url`` if one is set, to Anthropic for a ``claude-``
+    model, otherwise to the writer's provider. The fake provider keeps every role offline, whatever the judge."""
+    if llm.provider == "fake":
+        return "writer"
+    if llm.judge_provider != "auto":
+        return llm.judge_provider
+    if llm.judge_base_url is not None:
+        return "openai_compatible"
+    return "anthropic" if model.lower().startswith("claude") else "writer"
 
 
 ContentMode = Literal["raw", "redacted", "hidden"]

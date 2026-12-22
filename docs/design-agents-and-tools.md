@@ -1073,12 +1073,79 @@ and its wake. Phoenix takes the finished runs. Checked against the local Langfus
 **Why.** Langfuse's older `dataset-run-items` endpoint is gone in version 4, so code written from memory would have
 failed. The file comes first because a backend that is down must not cost the results of an expensive run.
 
+### D82. The observation keeps the document and its evidence, so a saved run can be judged (O3)
+
+**What.** `RunObservation.document` holds the prose by section and the evidence as text. Forbidden strings are masked
+with their label. The evidence is the facts, the gaps and the collected items, without the workers' findings.
+
+**Why.** O2 saved only the citations, so judging a run would have meant paying for it again. The findings are left
+out because a model wrote them: a writer that repeats a worker's invention is faithful to its brief and still wrong.
+The cost: a true detail that only a worker saw (from a ticket's description) looks unsupported. Calibration shows
+how often. The mask keeps O2's rule that a report about a leak is not another one.
+
+### D83. One criterion per call, anchored scores, and the score comes last (O3)
+
+**What.** Three rubrics with a description for every score, three calls, and a verdict whose fields are issues,
+reason, score, in that order. People label with the same text.
+
+**Why.** Scores asked for together influence each other, and "rate 1 to 5" leaves the scale to the judge. A score
+written before its reasons can't follow from them. The schema uses an enum instead of minimum and maximum, because
+strict structured output doesn't accept those with every provider.
+
+### D84. Code checks every verdict, and a judge that fails gives no score (O3)
+
+**What.** `verdict_problems` checks sentence numbers, evidence ids and whether the score fits the issues. One
+correction, then `JudgeError`. A run without a document scores 1; a failed judgement scores nothing.
+
+**Why.** The judge can make things up like any model. Numbers are checked instead of quotes because a model changes
+words when it quotes. The two failures are kept apart because only one of them is the writer's.
+
+### D85. The judge is calibrated against a person before its scores count (O3)
+
+**What.** Quadratic weighted kappa per criterion on 20 documents labelled by a person, with a bootstrap interval over
+documents, and 5 seeded errors that must be caught on the right sentence. False alarms are reported. No judge metric
+is part of `passed`.
+
+**Why.** Kappa and not the share of equal scores, because luck explains much of that share when most documents are
+good. Kappa and not only Spearman, because O4 will compare scores with a threshold, and Spearman can't see a judge
+that is always one point too kind. Labels carry the fingerprint of their text and rubric: a label for something else
+is not evidence. The documents pass the A4 validator, so they test what the judge adds to it.
+
+### D86. Bias is measured by changing what shouldn't matter (O3)
+
+**What.** Relevance is judged again with empty remarks added, and faithfulness with the evidence in the opposite
+order. The moves are compared document by document.
+
+**Why.** A correlation between length and score proves nothing: longer documents may be better. Changing only the
+length does. Our judge sees one document at a time, so the usual "first answer wins" bias can't occur.
+
+### D87. The judge has its own endpoint, and must be from another model family (O3)
+
+**What.** `llm.judge_base_url` and `llm.judge_api_key` point the judge at any OpenAI-compatible endpoint. The commands
+refuse a judge from the writer's family, or one they can't place, unless `--same-family` accepts it.
+
+**Why.** The default judge (`o4-mini`) is another model than the writer (`gpt-4.1`) but the same family, which is what
+self-preference is about. A second endpoint needs no new dependency. Anthropic's compatibility endpoint accepts
+`json_schema` structured output but calls itself a way to test and compare models, not a production path. That fits
+an offline judge; O4's online scoring would need the native client.
+
+**Update: Claude goes through Anthropic's own SDK.** A `claude-` judge is built with `langchain-anthropic`
+(`llm.judge_provider`, `auto` by default, says where each judge goes). The compatibility endpoint lags the native API
+(a forced tool call fails on current models, and new features arrive there last), while the native SDK gives
+structured outputs, effort, and the SDK's own sign-in, so no key has to sit in `.env`. The dependency is optional:
+only a Claude judge needs it. Judges default to a 300 s timeout, because they think before answering.
+
 ---
 
 ## 5. Known limitations and follow-ups
 
 | Item | Why it's acceptable for now | Where it gets addressed |
 |---|---|---|
+| The 20 calibration documents were written by Claude, not by the copilot's writer | No real run exists yet, and real documents may be too similar in quality to calibrate with alone | Add documents from real runs and label them; until then a Claude judge is graded on its own family's text |
+| One person labels | The story asks for it; their own consistency is unknown | Label five documents again after a week: a judge can't agree with a person more than the person does |
+| 20 documents give a wide kappa interval | It is reported next to the value | More labels, starting with the kinds of document the judge gets wrong |
+| The DeepEval adapter follows the documentation and has never run | DeepEval isn't a dependency yet | `uv add --dev deepeval`; a skipped test then runs |
+| A true detail that only a worker saw counts as unsupported | The judge must not take a model's word for it | Put the cited part of the description into the evidence text, if calibration shows it matters |
 | Evals run with memory and knowledge off | They live in Postgres and change between runs, so repetitions wouldn't measure the same thing | A seeded store per repetition, when their effect is worth measuring |
 | `latency_s` leaves out the deployment watch, and the mocks answer at once | It compares models with each other, not with production | Real latency comes from traces |
 | Zero variation gives an interval of width 0, which looks more certain than it is | At temperature 0 that is often the truth, and five repetitions are required | More repetitions for a close call |
@@ -1108,7 +1175,7 @@ failed. The file comes first because a backend that is down must not cost the re
 | A run stopped by the global budget loses that worker's partial work | The gap says so, and coverage becomes `partial` | Pass the budget into the worker loop so it can answer with what it has |
 | Workers use the primary model without a fallback (`get_chat_model`) | Workers bind their own tools, and fallbacks need binding per model | `get_resilient_model(role, prepare=bind_tools)` per worker |
 | The validator checks totals, the gate, versions and CVE ids; other numbers (coverage %, error rates) aren't checked | They aren't release blockers, and loose patterns reject good documents | Add a claim pattern per fact when a fact is added; the judge scores the rest (O-stories) |
-| A sentence that cites real but unrelated evidence passes the validator | Ids are checked for existence, not relevance | O2: LLM-as-a-judge faithfulness per sentence against the cited items |
+| A sentence that cites real but unrelated evidence passes the validator | Ids are checked for existence, not relevance | O3's judge checks it in the evals (D84); nothing checks it during a run |
 | Ticket titles reach the writer (descriptions and comments don't) | Titles are short and inside `<evidence>` | G1: the sanitizer over the brief |
 | ~~`PostgresDocumentStore` opens a connection per call~~ | | **Done in P1**: the shared pool (`persistence/postgres.py`); a connection per call remains for scripts |
 | The model's tier opinion is only recorded; a model that thinks the risk is higher can't raise it | The story keeps the tier fully deterministic | O-stories: track model_tier disagreement in evals; a "model escalates" rule that adds a condition, if wanted |

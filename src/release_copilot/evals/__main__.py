@@ -7,17 +7,41 @@
     uv run python -m release_copilot.evals run --pii regex --name regex-only
     uv run python -m release_copilot.evals compare data/evals/base.json data/evals/nano-workers.json
     uv run python -m release_copilot.evals score data/evals/base.json               # new labels or metrics, old runs: free
+
+The judge (O3). ``judge`` and ``calibrate`` call a real LLM too, but not the mocks or the copilot:
+
+    uv run python -m release_copilot.evals label                                    # you score 20 documents, 1 to 5
+    uv run python -m release_copilot.evals calibrate                                # can this judge be trusted?
+    uv run python -m release_copilot.evals calibrate --saved                        # the same answers, newer labels: free
+    uv run python -m release_copilot.evals judge data/evals/base.json               # judge a saved report's documents
 """
 
 import argparse
 import asyncio
 import sys
 import uuid
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
 from release_copilot.agents.workers import span_names
 from release_copilot.config import get_settings
+from release_copilot.evals.calibration import (
+    Calibration,
+    CalibrationError,
+    calibrate,
+    calls_needed,
+    current,
+    disagreements,
+    evaluate,
+    label_documents,
+    load_documents,
+    load_labels,
+    load_seeded,
+    save_labels,
+    written_by,
+)
+from release_copilot.evals.calibration import show as show_calibration
 from release_copilot.evals.compare import (
     MIN_REPETITIONS,
     CompareError,
@@ -25,6 +49,8 @@ from release_copilot.evals.compare import (
     compare,
 )
 from release_copilot.evals.dataset import DatasetError, load_dataset
+from release_copilot.evals.deepeval_metrics import DeepEvalMissing, library_scores
+from release_copilot.evals.judge import Judge, JudgeInfo, family_problem, judge_all
 from release_copilot.evals.observe import RunObservation
 from release_copilot.evals.publish import (
     ExperimentAttributes,
@@ -33,7 +59,8 @@ from release_copilot.evals.publish import (
     PublishError,
     experiment_span,
 )
-from release_copilot.evals.report import load, problems, rescore, save, table
+from release_copilot.evals.report import judged, load, problems, rescore, save, table
+from release_copilot.evals.rubrics import CRITERIA
 from release_copilot.evals.runner import (
     EvalError,
     Harness,
@@ -43,6 +70,8 @@ from release_copilot.evals.runner import (
     describe,
 )
 from release_copilot.guard.sanitizer import Sanitizer
+from release_copilot.llm import UsageTracker, build_chat_model
+from release_copilot.llm.factory import PROVIDER_ERRORS
 from release_copilot.observability.tracing import configure_tracing
 
 OUT = Path("data/evals")
@@ -69,6 +98,18 @@ def _args(argv: list[str] | None = None) -> argparse.Namespace:
     comparing.add_argument("--out", type=Path, help="also write the comparison as JSON")
     scoring = commands.add_parser("score", help="score a saved report again with the current labels and metrics")
     scoring.add_argument("report", type=Path)
+    labelling = commands.add_parser("label", help="score the calibration documents yourself, one by one")
+    labelling.add_argument("--redo", nargs="+", default=(), metavar="DOCUMENT", help="score these again, e.g. doc-01 doc-02")
+    judging = commands.add_parser("judge", help="judge the documents of a saved report (calls a real LLM)")
+    judging.add_argument("report", type=Path)
+    judging.add_argument("--deepeval", action="store_true", help="DeepEval's metrics too")
+    judging.add_argument("--no-publish", action="store_true", help="don't send the scores to Langfuse")
+    calibrating = commands.add_parser("calibrate", help="compare the judge with your labels (calls a real LLM)")
+    calibrating.add_argument("--saved", action="store_true", help="use the judge's saved answers: free")
+    for command in (judging, calibrating):
+        command.add_argument("--model", help="the judge; default: the judge role's model")
+        command.add_argument("--parallel", type=int, default=4, help="calls at a time")
+        command.add_argument("--same-family", action="store_true", help="accept a judge from the writer's model family")
     args = parser.parse_args(argv)
     if args.command == "run":
         pairs = [r.partition("=") for r in args.role]
@@ -130,6 +171,74 @@ def _publish(name: str, send, what: str) -> None:
         print(f"{name}: not published: {exc}")
 
 
+def _judge(model: str | None, writers: set[str], *, same_family: bool) -> tuple[Judge, UsageTracker]:
+    """The judge role's model, after checking that it doesn't grade its own family's work."""
+    llm = get_settings().llm
+    if model:
+        llm = llm.model_copy(update={"judge": llm.judge.model_copy(update={"model": model})})
+    found = [p for p in (family_problem(llm.judge.model, w) for w in sorted(writers)) if p]
+    if found and not same_family:
+        raise EvalError(f"{'; '.join(found)}. Choose another judge (--model; a claude- model goes to Anthropic, see notes/judge.md) or accept it with --same-family")
+    for problem in found:
+        print(f"! {problem}: its scores may be too kind")
+    usage = UsageTracker()
+    return Judge(build_chat_model("judge", llm), name=llm.judge.model, callbacks=[usage]), usage
+
+
+def _spent(usage: UsageTracker) -> str:
+    cost = usage.total_cost_usd
+    return f"{usage.total_tokens} tokens, " + ("cost unknown" if cost is None else f"${cost:.4f}")
+
+
+async def _judge_report(args: argparse.Namespace) -> None:
+    report = load(args.report)
+    documents = {r.observation.run_id: r.observation.document for r in report.runs if r.observation.document is not None}
+    if not documents:
+        raise EvalError("no run in this report has a saved document: it was made before O3, or every run crashed")
+    judge, usage = _judge(args.model, {report.config.models["writer"]}, same_family=args.same_family)
+    print(f"{judge.name} judges {len(documents)} documents: {len(documents) * len(CRITERIA)} calls")
+    library = {}
+    if args.deepeval:  # first: if it isn't installed, say so before spending anything
+        library = {run_id: await library_scores(judge.model, judge.name, d) for run_id, d in documents.items()}
+    done, failed = await judge_all(judge, documents, parallel=args.parallel)
+    by_run = {run_id: tuple(done[run_id, c.name] for c in CRITERIA if (run_id, c.name) in done) for run_id in documents}
+    report = judged(report, JudgeInfo(model=judge.name), by_run, library)
+    save(report, args.report)
+    print(f"\n{table(report)}\n")
+    for (run_id, _), why in failed.items():
+        print(f"! {run_id}: {why}")
+    print(f"{_spent(usage)}\nreport: {args.report}")
+    tracing = get_settings().tracing
+    if tracing.langfuse_endpoint is not None and not args.no_publish:
+        _publish("Langfuse", lambda: LangfusePublisher(tracing).publish(report), "scores")
+
+
+async def _calibrate(args: argparse.Namespace) -> None:
+    documents, seeded, labels = load_documents(), load_seeded(), load_labels()
+    name = args.model or get_settings().llm.judge.model
+    path = OUT / f"calibration-{name.replace('/', '_')}.json"
+    labelled = len(current(labels, documents))
+    if labelled < len(documents):  # before the money is spent
+        raise CalibrationError(f"{labelled} of {len(documents)} documents have a current label: run `evals label` first")
+    if args.saved:
+        run = Calibration.model_validate_json(path.read_text(encoding="utf-8"))
+    else:
+        judge, usage = _judge(args.model, {get_settings().llm.writer.model, written_by()}, same_family=args.same_family)
+        print(f"{judge.name}: {calls_needed(len(documents), len(seeded))} calls")
+        run = await calibrate(judge, documents, seeded, parallel=args.parallel)
+        save(run, path)
+        print(f"{_spent(usage)}\nsaved: {path}\n")
+    print(show_calibration(evaluate(run, documents, labels, seeded)))
+    for line in disagreements(run, labels):
+        print(f"? {line}")
+
+
+def _label(redo: Sequence[str] = ()) -> None:
+    documents = load_documents()
+    labels = label_documents(documents, load_labels(), ask=input, say=print, save=save_labels, redo=redo)
+    print(f"\n{len(current(labels, documents))} of {len(documents)} documents labelled")
+
+
 def show(c: Comparison) -> str:
     lines = [f"{c.candidate} compared to {c.baseline}, {len(c.scenarios)} scenario(s)", "",
              f"{'metric':<20}{c.baseline[:11]:>12}{c.candidate[:11]:>12}{'delta':>11}  {'95% interval':<24}verdict"]
@@ -145,6 +254,12 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.command == "run":
             asyncio.run(_run(args))
+        elif args.command == "judge":
+            asyncio.run(_judge_report(args))
+        elif args.command == "calibrate":
+            asyncio.run(_calibrate(args))
+        elif args.command == "label":
+            _label(args.redo)
         elif args.command == "compare":
             comparison = compare(load(args.baseline), load(args.candidate))
             print(show(comparison))
@@ -156,8 +271,10 @@ def main(argv: list[str] | None = None) -> None:
             print(table(report))
             for line in problems(report):
                 print(f"! {line}")
-    except (EvalError, DatasetError, CompareError, OSError) as exc:
+    except (EvalError, DatasetError, CompareError, CalibrationError, DeepEvalMissing, OSError) as exc:
         sys.exit(f"error: {exc}")
+    except PROVIDER_ERRORS as exc:  # a wrong key or model: the type says enough, the message can quote the key
+        sys.exit(f"error: the judge's provider refused the call ({type(exc).__name__})")
 
 
 if __name__ == "__main__":

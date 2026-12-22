@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from release_copilot.evals.metrics import METRICS
+from release_copilot.evals.metrics import ALL_METRICS
 from release_copilot.evals.report import EvalReport
 
 Verdict = Literal["improved", "regressed", "no clear difference", "inconclusive"]
@@ -144,8 +144,10 @@ def compare(baseline: EvalReport, candidate: EvalReport, *, seed: int = 0) -> Co
         raise CompareError("the reports were scored with different labels: score both again with `evals score`")
     if set(baseline.scenarios()) != set(candidate.scenarios()):
         raise CompareError(f"the reports cover different scenarios: {baseline.scenarios()} and {candidate.scenarios()}")
+    if baseline.judge is not None and candidate.judge is not None and baseline.judge != candidate.judge:
+        raise CompareError("the reports were judged by different judges or rubrics: run `evals judge` on both again")
     metrics = {}
-    for metric in METRICS:
+    for metric in ALL_METRICS:
         old, new = baseline.values(metric.name), candidate.values(metric.name)
         shared = [s for s in baseline.scenarios() if old.get(s) and new.get(s)]
         if shared:

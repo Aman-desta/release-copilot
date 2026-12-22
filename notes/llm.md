@@ -24,7 +24,7 @@ mean touching everything. Here code asks for a **role**, and settings decide whi
 | `supervisor` | proposing follow-up questions | `gpt-4.1-mini`, temperature 0 |
 | `worker` | the four evidence workers | `gpt-4.1-mini`, temperature 0 |
 | `writer` | release notes, the risk rationale, extracting memory lessons | `gpt-4.1`, fallback `gpt-4.1-mini`, 120 s timeout |
-| `judge` | grading documents (O-stories, planned) | `o4-mini`, a reasoning model; must not be the writer's model |
+| `judge` | grading documents in the evals (see [judge](judge.md)) | `o4-mini`, a reasoning model; should be from another family than the writer. A `claude-` judge goes to Anthropic's SDK; any other can have an OpenAI-compatible endpoint and key of its own |
 | `guard` | the prompt-injection classifier (small and cheap: it reads many texts) | `gpt-4.1-nano`, temperature 0 |
 
 Embeddings (memory, knowledge): `text-embedding-3-large` at 1536 dimensions.

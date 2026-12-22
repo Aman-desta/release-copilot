@@ -21,6 +21,10 @@ PRICES: dict[str, Price] = {
     "gpt-4o": Price(2.50, 10.00),
     "gpt-4o-mini": Price(0.15, 0.60),
     "o4-mini": Price(1.10, 4.40),
+    # Claude: thinking tokens are billed as output.
+    "claude-opus-5-5": Price(4.00, 20.00),
+    "claude-sonnet-5-5": Price(2.00, 10.00),
+    "claude-haiku-5-5": Price(0.10, 0.50),
     "text-embedding-3-small": Price(0.02, 0.0),
     "text-embedding-3-large": Price(0.13, 0.0),
     "fake": Price(1.00, 2.00),  # fake models: non-zero so tests can check the arithmetic

@@ -127,4 +127,4 @@ Terms for things this package doesn't do yet:
 - [`publish.py`](../src/release_copilot/evals/publish.py): Phoenix and Langfuse
 - Commands: at the top of [`__main__.py`](../src/release_copilot/evals/__main__.py). Decisions: D77–D81.
 
-Related: [observability](observability.md), [policies](policies.md), [guard](guard.md), [llm](llm.md).
+Related: [judge](judge.md) (a model scores what code can't), [observability](observability.md), [policies](policies.md), [guard](guard.md), [llm](llm.md).

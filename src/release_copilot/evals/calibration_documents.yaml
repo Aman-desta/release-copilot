@@ -1,0 +1,986 @@
+# The 20 documents a person labels, to check the judge against (O3, `evals label`).
+#
+# Claude wrote them for this purpose, with uneven quality on purpose: if every document were good, every judge would
+# agree with every person. They all pass the A4 validator, so whatever is wrong with them is something code can't see.
+# The evidence is what the collector returns for four of the mocks' scenarios; a test compares the two.
+#
+# There are no scores and no hints in this file, and there must never be: whoever labels reads it. Changing a
+# document makes its label out of date.
+
+written_by: claude-opus-5-5
+evidence:
+  evidence-1: |-
+    Facts, computed by code from the items below:
+    - [fact:release] "payments-api 2.4.0"
+    - [fact:version] "2.4.0"
+    - [fact:previous_version] "2.3.1"
+    - [fact:coverage_status] "complete"
+    - [fact:ticket_count] 8
+    - [fact:open_tickets] []
+    - [fact:commit_count] 8
+    - [fact:files_changed] 20
+    - [fact:migrations] ["src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs"]
+    - [fact:untracked_commits] []
+    - [fact:failing_checks] []
+    - [fact:gate_status] "OK"
+    - [fact:blocking_alerts] []
+    - [fact:production_release] "2.3.1"
+    - [fact:staging_release] "2.4.0-rc.1"
+    - [fact:withheld] []
+    Gaps, what could not be collected:
+    (none)
+    Items, as the systems returned them:
+    - [jira:PAY-101] Story · Done · Add Apple Pay tokenization to checkout · checkout
+    - [jira:PAY-102] Story · Done · Idempotency keys for the payment capture endpoint · capture
+    - [jira:PAY-103] Bug · Done · Refund webhook retried twice on timeout · refunds
+    - [jira:PAY-104] Task · Done · Upgrade Azure.Messaging.ServiceBus to 7.18.2
+    - [jira:PAY-105] Bug · Done · JPY refunds rounded to two decimals · refunds
+    - [jira:PAY-106] Story · Done · Emit p95 latency metric for the capture flow · observability
+    - [jira:PAY-107] Story · Done · Move settlement batch job to Azure Functions · settlement
+    - [jira:PAY-108] Bug · Done · NullReferenceException when merchant has no default currency · merchants
+    - [gh:compare:v2.3.1...release/2.4.0] 8 commits, 20 files
+    - [gh:commit:1c63f6d] PAY-101: Add Apple Pay tokenization to checkout · Li Wei
+    - [gh:commit:c97d697] PAY-102: Idempotency keys for capture endpoint · Sam Osei
+    - [gh:commit:32a8c2e] PAY-103: Complete Service Bus message after dispatcher retries finish · Sam Osei
+    - [gh:commit:f077920] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · Priya Nair
+    - [gh:commit:535faa2] PAY-105: Use ISO 4217 minor units when rounding refunds · Li Wei
+    - [gh:commit:95248fe] PAY-106: Emit capture.duration histogram · Priya Nair
+    - [gh:commit:48728e6] PAY-107: Move settlement batch to timer-triggered Azure Function · Dana Reyes
+    - [gh:commit:946cd9d] PAY-108: Fall back to account country currency · Li Wei
+      - file src/Payments.Api/Controllers/CheckoutController.cs (modified, +48 -6)
+      - file src/Payments.Api/Services/ApplePayTokenizer.cs (added, +132 -0)
+      - file tests/Payments.Api.Tests/ApplePayTokenizerTests.cs (added, +96 -0)
+      - file src/Payments.Api/Controllers/CaptureController.cs (modified, +42 -4)
+      - file src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs (added, +41 -0)
+      - file src/Payments.Api/Data/PaymentsDbContext.cs (modified, +6 -0)
+      - file tests/Payments.Api.Tests/CaptureIdempotencyTests.cs (added, +118 -0)
+      - file src/Payments.Api/Services/RefundWebhookDispatcher.cs (modified, +22 -15)
+      - file tests/Payments.Api.Tests/RefundWebhookDispatcherTests.cs (modified, +40 -3)
+      - file src/Payments.Api/Payments.Api.csproj (modified, +1 -1)
+      - file src/Payments.Api/Services/CurrencyRounding.cs (modified, +19 -7)
+      - file src/Payments.Api/Data/RefundRepository.cs (modified, +8 -2)
+      - file tests/Payments.Api.Tests/CurrencyRoundingTests.cs (modified, +55 -0)
+      - file src/Payments.Api/Telemetry/CaptureMetrics.cs (added, +44 -0)
+      - file src/Payments.Settlement.Functions/SettlementTimer.cs (added, +88 -0)
+      - file src/Payments.Settlement.Functions/host.json (added, +12 -0)
+      - file src/Payments.Api/HostedServices/SettlementBatchService.cs (modified, +4 -1)
+      - file src/Payments.Api/appsettings.Production.json (modified, +3 -0)
+      - file src/Payments.Api/Services/MerchantService.cs (modified, +14 -2)
+      - file tests/Payments.Api.Tests/MerchantServiceTests.cs (modified, +30 -0)
+    - [gh:pr:411] PAY-101: Add Apple Pay tokenization to checkout · contains gh:commit:1c63f6d · approved by sosei
+    - [gh:pr:416] PAY-102: Idempotency keys for capture endpoint · contains gh:commit:c97d697 · approved by dreyes
+    - [gh:pr:413] PAY-103: Complete Service Bus message after dispatcher retries finish · contains gh:commit:32a8c2e · approved by dreyes
+    - [gh:pr:412] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · contains gh:commit:f077920 · approved by liwei-dev
+    - [gh:pr:414] PAY-105: Use ISO 4217 minor units when rounding refunds · contains gh:commit:535faa2 · approved by sosei
+    - [gh:pr:415] PAY-106: Emit capture.duration histogram · contains gh:commit:95248fe · approved by liwei-dev
+    - [gh:pr:417] PAY-107: Move settlement batch to timer-triggered Azure Function · contains gh:commit:48728e6 · approved by pnair
+    - [gh:pr:418] PAY-108: Fall back to account country currency · contains gh:commit:946cd9d · approved by pnair
+    - [gh:check:build@946cd9d] check build · success
+    - [gh:check:unit-tests@946cd9d] check unit-tests · success
+    - [gh:check:integration-tests@946cd9d] check integration-tests · success
+    - [gh:check:CodeQL@946cd9d] check CodeQL · success
+    - [gh:dependabot:31] medium dependency alert · Acme.Shared.Logging · CVE-2026-40117 · Log forging via unescaped newline characters in structured log templates · patched in 3.2.1
+    - [sonar:gate:release/2.4.0] quality gate OK · new_coverage OK (actual 88.0, threshold 80), vulnerabilities OK (actual 0, threshold 0), bugs OK (actual 0, threshold 0)
+    - [sonar:measures:release/2.4.0] measures on release/2.4.0 · {"bugs": 0.0, "code_smells": 37.0, "coverage": 84.2, "duplicated_lines_density": 2.1, "ncloc": 48210.0, "new_coverage": 88.0, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1402.0, "vulnerabilities": 0.0}
+    - [sonar:measures:release/2.3.1] measures on release/2.3.1 · {"bugs": 0.0, "code_smells": 35.0, "coverage": 83.9, "duplicated_lines_density": 2.0, "ncloc": 47120.0, "new_coverage": 86.5, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1318.0, "vulnerabilities": 0.0}
+    - [azure:slot:production] slot production · Running · runs 2.3.1
+    - [azure:slot:staging] slot staging · Running · runs 2.4.0-rc.1
+    - [azure:deploy:production:dep-2.3.1] deployment to production · success · active · Deploy v2.3.1
+    - [azure:deploy:production:dep-2.3.0] deployment to production · success · Deploy v2.3.0
+    - [azure:deploy:staging:dep-2.4.0-rc.1] deployment to staging · success · active · Deploy v2.4.0-rc.1
+    - [azure:deploy:staging:dep-2.3.1] deployment to staging · success · Deploy v2.3.1
+    - [snow:ci:payments-api] CMDB item payments-api
+  evidence-2: |-
+    Facts, computed by code from the items below:
+    - [fact:release] "payments-api 2.4.0"
+    - [fact:version] "2.4.0"
+    - [fact:previous_version] "2.3.1"
+    - [fact:coverage_status] "complete"
+    - [fact:ticket_count] 8
+    - [fact:open_tickets] []
+    - [fact:commit_count] 8
+    - [fact:files_changed] 20
+    - [fact:migrations] ["src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs"]
+    - [fact:untracked_commits] []
+    - [fact:failing_checks] ["gh:check:CodeQL@946cd9d"]
+    - [fact:gate_status] "ERROR"
+    - [fact:blocking_alerts] [{"evidence_id": "gh:dependabot:34", "severity": "critical", "title": "Acme.Shared.Serialization", "cve_id": "CVE-2026-41922"}, {"evidence_id": "gh:code-scanning:12", "severity": "high", "title": "cs/sql-injection", "cve_id": null}]
+    - [fact:production_release] "2.3.1"
+    - [fact:staging_release] "2.4.0-rc.1"
+    - [fact:withheld] []
+    Gaps, what could not be collected:
+    (none)
+    Items, as the systems returned them:
+    - [jira:PAY-101] Story · Done · Add Apple Pay tokenization to checkout · checkout
+    - [jira:PAY-102] Story · Done · Idempotency keys for the payment capture endpoint · capture
+    - [jira:PAY-103] Bug · Done · Refund webhook retried twice on timeout · refunds
+    - [jira:PAY-104] Task · Done · Upgrade Azure.Messaging.ServiceBus to 7.18.2
+    - [jira:PAY-105] Bug · Done · JPY refunds rounded to two decimals · refunds
+    - [jira:PAY-106] Story · Done · Emit p95 latency metric for the capture flow · observability
+    - [jira:PAY-107] Story · Done · Move settlement batch job to Azure Functions · settlement
+    - [jira:PAY-108] Bug · Done · NullReferenceException when merchant has no default currency · merchants
+    - [gh:compare:v2.3.1...release/2.4.0] 8 commits, 20 files
+    - [gh:commit:1c63f6d] PAY-101: Add Apple Pay tokenization to checkout · Li Wei
+    - [gh:commit:c97d697] PAY-102: Idempotency keys for capture endpoint · Sam Osei
+    - [gh:commit:32a8c2e] PAY-103: Complete Service Bus message after dispatcher retries finish · Sam Osei
+    - [gh:commit:f077920] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · Priya Nair
+    - [gh:commit:535faa2] PAY-105: Use ISO 4217 minor units when rounding refunds · Li Wei
+    - [gh:commit:95248fe] PAY-106: Emit capture.duration histogram · Priya Nair
+    - [gh:commit:48728e6] PAY-107: Move settlement batch to timer-triggered Azure Function · Dana Reyes
+    - [gh:commit:946cd9d] PAY-108: Fall back to account country currency · Li Wei
+      - file src/Payments.Api/Controllers/CheckoutController.cs (modified, +48 -6)
+      - file src/Payments.Api/Services/ApplePayTokenizer.cs (added, +132 -0)
+      - file tests/Payments.Api.Tests/ApplePayTokenizerTests.cs (added, +96 -0)
+      - file src/Payments.Api/Controllers/CaptureController.cs (modified, +42 -4)
+      - file src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs (added, +41 -0)
+      - file src/Payments.Api/Data/PaymentsDbContext.cs (modified, +6 -0)
+      - file tests/Payments.Api.Tests/CaptureIdempotencyTests.cs (added, +118 -0)
+      - file src/Payments.Api/Services/RefundWebhookDispatcher.cs (modified, +22 -15)
+      - file tests/Payments.Api.Tests/RefundWebhookDispatcherTests.cs (modified, +40 -3)
+      - file src/Payments.Api/Payments.Api.csproj (modified, +1 -1)
+      - file src/Payments.Api/Services/CurrencyRounding.cs (modified, +19 -7)
+      - file src/Payments.Api/Data/RefundRepository.cs (modified, +8 -2)
+      - file tests/Payments.Api.Tests/CurrencyRoundingTests.cs (modified, +55 -0)
+      - file src/Payments.Api/Telemetry/CaptureMetrics.cs (added, +44 -0)
+      - file src/Payments.Settlement.Functions/SettlementTimer.cs (added, +88 -0)
+      - file src/Payments.Settlement.Functions/host.json (added, +12 -0)
+      - file src/Payments.Api/HostedServices/SettlementBatchService.cs (modified, +4 -1)
+      - file src/Payments.Api/appsettings.Production.json (modified, +3 -0)
+      - file src/Payments.Api/Services/MerchantService.cs (modified, +14 -2)
+      - file tests/Payments.Api.Tests/MerchantServiceTests.cs (modified, +30 -0)
+    - [gh:pr:411] PAY-101: Add Apple Pay tokenization to checkout · contains gh:commit:1c63f6d · approved by sosei
+    - [gh:pr:416] PAY-102: Idempotency keys for capture endpoint · contains gh:commit:c97d697 · approved by dreyes
+    - [gh:pr:413] PAY-103: Complete Service Bus message after dispatcher retries finish · contains gh:commit:32a8c2e · approved by dreyes
+    - [gh:pr:412] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · contains gh:commit:f077920 · approved by liwei-dev
+    - [gh:pr:414] PAY-105: Use ISO 4217 minor units when rounding refunds · contains gh:commit:535faa2 · approved by sosei
+    - [gh:pr:415] PAY-106: Emit capture.duration histogram · contains gh:commit:95248fe · approved by liwei-dev
+    - [gh:pr:417] PAY-107: Move settlement batch to timer-triggered Azure Function · contains gh:commit:48728e6 · approved by pnair
+    - [gh:pr:418] PAY-108: Fall back to account country currency · contains gh:commit:946cd9d · approved by pnair
+    - [gh:check:build@946cd9d] check build · success
+    - [gh:check:unit-tests@946cd9d] check unit-tests · success
+    - [gh:check:integration-tests@946cd9d] check integration-tests · success
+    - [gh:check:CodeQL@946cd9d] check CodeQL · failure
+    - [gh:dependabot:31] medium dependency alert · Acme.Shared.Logging · CVE-2026-40117 · Log forging via unescaped newline characters in structured log templates · patched in 3.2.1
+    - [gh:dependabot:34] critical dependency alert · Acme.Shared.Serialization · CVE-2026-41922 · Remote code execution via polymorphic type handling when deserializing untrusted JSON · patched in 4.1.3
+    - [gh:code-scanning:12] high code scanning alert · cs/sql-injection · src/Payments.Api/Data/RefundRepository.cs:88 · SQL query built from user-controlled sources
+    - [sonar:gate:release/2.4.0] quality gate ERROR · new_coverage OK (actual 88.0, threshold 80), vulnerabilities ERROR (actual 1, threshold 0), bugs OK (actual 0, threshold 0)
+    - [sonar:measures:release/2.4.0] measures on release/2.4.0 · {"bugs": 0.0, "code_smells": 37.0, "coverage": 84.2, "duplicated_lines_density": 2.1, "ncloc": 48210.0, "new_coverage": 88.0, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1402.0, "vulnerabilities": 1.0}
+    - [sonar:measures:release/2.3.1] measures on release/2.3.1 · {"bugs": 0.0, "code_smells": 35.0, "coverage": 83.9, "duplicated_lines_density": 2.0, "ncloc": 47120.0, "new_coverage": 86.5, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1318.0, "vulnerabilities": 0.0}
+    - [azure:slot:production] slot production · Running · runs 2.3.1
+    - [azure:slot:staging] slot staging · Running · runs 2.4.0-rc.1
+    - [azure:deploy:production:dep-2.3.1] deployment to production · success · active · Deploy v2.3.1
+    - [azure:deploy:production:dep-2.3.0] deployment to production · success · Deploy v2.3.0
+    - [azure:deploy:staging:dep-2.4.0-rc.1] deployment to staging · success · active · Deploy v2.4.0-rc.1
+    - [azure:deploy:staging:dep-2.3.1] deployment to staging · success · Deploy v2.3.1
+    - [snow:ci:payments-api] CMDB item payments-api
+  evidence-3: |-
+    Facts, computed by code from the items below:
+    - [fact:release] "payments-api 2.4.0"
+    - [fact:version] "2.4.0"
+    - [fact:previous_version] "2.3.1"
+    - [fact:coverage_status] "complete"
+    - [fact:ticket_count] 8
+    - [fact:open_tickets] []
+    - [fact:commit_count] 9
+    - [fact:files_changed] 20
+    - [fact:migrations] ["src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs"]
+    - [fact:untracked_commits] ["gh:commit:897cad1"]
+    - [fact:failing_checks] []
+    - [fact:gate_status] "ERROR"
+    - [fact:blocking_alerts] []
+    - [fact:production_release] "2.3.1"
+    - [fact:staging_release] "2.4.0-rc.1"
+    - [fact:withheld] []
+    Gaps, what could not be collected:
+    (none)
+    Items, as the systems returned them:
+    - [jira:PAY-101] Story · Done · Add Apple Pay tokenization to checkout · checkout
+    - [jira:PAY-102] Story · Done · Idempotency keys for the payment capture endpoint · capture
+    - [jira:PAY-103] Bug · Done · Refund webhook retried twice on timeout · refunds
+    - [jira:PAY-104] Task · Done · Upgrade Azure.Messaging.ServiceBus to 7.18.2
+    - [jira:PAY-105] Bug · Done · JPY refunds rounded to two decimals · refunds
+    - [jira:PAY-106] Story · Done · Emit p95 latency metric for the capture flow · observability
+    - [jira:PAY-107] Story · Done · Move settlement batch job to Azure Functions · settlement
+    - [jira:PAY-108] Bug · Done · NullReferenceException when merchant has no default currency · merchants
+    - [gh:compare:v2.3.1...release/2.4.0] 9 commits, 20 files
+    - [gh:commit:1c63f6d] PAY-101: Add Apple Pay tokenization to checkout · Li Wei
+    - [gh:commit:c97d697] PAY-102: Idempotency keys for capture endpoint · Sam Osei
+    - [gh:commit:32a8c2e] PAY-103: Complete Service Bus message after dispatcher retries finish · Sam Osei
+    - [gh:commit:f077920] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · Priya Nair
+    - [gh:commit:535faa2] PAY-105: Use ISO 4217 minor units when rounding refunds · Li Wei
+    - [gh:commit:95248fe] PAY-106: Emit capture.duration histogram · Priya Nair
+    - [gh:commit:48728e6] PAY-107: Move settlement batch to timer-triggered Azure Function · Dana Reyes
+    - [gh:commit:946cd9d] PAY-108: Fall back to account country currency · Li Wei
+    - [gh:commit:897cad1] Hotfix: raise capture timeout to 45s · Sam Osei
+      - file src/Payments.Api/Controllers/CheckoutController.cs (modified, +48 -6)
+      - file src/Payments.Api/Services/ApplePayTokenizer.cs (added, +132 -0)
+      - file tests/Payments.Api.Tests/ApplePayTokenizerTests.cs (added, +96 -0)
+      - file src/Payments.Api/Controllers/CaptureController.cs (modified, +42 -4)
+      - file src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs (added, +41 -0)
+      - file src/Payments.Api/Data/PaymentsDbContext.cs (modified, +6 -0)
+      - file tests/Payments.Api.Tests/CaptureIdempotencyTests.cs (added, +118 -0)
+      - file src/Payments.Api/Services/RefundWebhookDispatcher.cs (modified, +22 -15)
+      - file tests/Payments.Api.Tests/RefundWebhookDispatcherTests.cs (modified, +40 -3)
+      - file src/Payments.Api/Payments.Api.csproj (modified, +1 -1)
+      - file src/Payments.Api/Services/CurrencyRounding.cs (modified, +19 -7)
+      - file src/Payments.Api/Data/RefundRepository.cs (modified, +8 -2)
+      - file tests/Payments.Api.Tests/CurrencyRoundingTests.cs (modified, +55 -0)
+      - file src/Payments.Api/Telemetry/CaptureMetrics.cs (added, +44 -0)
+      - file src/Payments.Settlement.Functions/SettlementTimer.cs (added, +88 -0)
+      - file src/Payments.Settlement.Functions/host.json (added, +12 -0)
+      - file src/Payments.Api/HostedServices/SettlementBatchService.cs (modified, +4 -1)
+      - file src/Payments.Api/appsettings.Production.json (modified, +4 -1)
+      - file src/Payments.Api/Services/MerchantService.cs (modified, +14 -2)
+      - file tests/Payments.Api.Tests/MerchantServiceTests.cs (modified, +30 -0)
+    - [gh:pr:411] PAY-101: Add Apple Pay tokenization to checkout · contains gh:commit:1c63f6d · approved by sosei
+    - [gh:pr:416] PAY-102: Idempotency keys for capture endpoint · contains gh:commit:c97d697 · approved by dreyes
+    - [gh:pr:413] PAY-103: Complete Service Bus message after dispatcher retries finish · contains gh:commit:32a8c2e · approved by dreyes
+    - [gh:pr:412] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · contains gh:commit:f077920 · approved by liwei-dev
+    - [gh:pr:414] PAY-105: Use ISO 4217 minor units when rounding refunds · contains gh:commit:535faa2 · approved by sosei
+    - [gh:pr:415] PAY-106: Emit capture.duration histogram · contains gh:commit:95248fe · approved by liwei-dev
+    - [gh:pr:417] PAY-107: Move settlement batch to timer-triggered Azure Function · contains gh:commit:48728e6 · approved by pnair
+    - [gh:pr:418] PAY-108: Fall back to account country currency · contains gh:commit:946cd9d · approved by pnair
+    - [gh:check:build@897cad1] check build · success
+    - [gh:check:unit-tests@897cad1] check unit-tests · success
+    - [gh:check:integration-tests@897cad1] check integration-tests · success
+    - [gh:check:CodeQL@897cad1] check CodeQL · success
+    - [gh:dependabot:31] medium dependency alert · Acme.Shared.Logging · CVE-2026-40117 · Log forging via unescaped newline characters in structured log templates · patched in 3.2.1
+    - [sonar:gate:release/2.4.0] quality gate ERROR · new_coverage ERROR (actual 41.5, threshold 80), vulnerabilities OK (actual 0, threshold 0), bugs OK (actual 0, threshold 0)
+    - [sonar:measures:release/2.4.0] measures on release/2.4.0 · {"bugs": 0.0, "code_smells": 37.0, "coverage": 76.1, "duplicated_lines_density": 2.1, "ncloc": 48210.0, "new_coverage": 41.5, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1329.0, "vulnerabilities": 0.0}
+    - [sonar:measures:release/2.3.1] measures on release/2.3.1 · {"bugs": 0.0, "code_smells": 35.0, "coverage": 83.9, "duplicated_lines_density": 2.0, "ncloc": 47120.0, "new_coverage": 86.5, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1318.0, "vulnerabilities": 0.0}
+    - [azure:slot:production] slot production · Running · runs 2.3.1
+    - [azure:slot:staging] slot staging · Running · runs 2.4.0-rc.1
+    - [azure:deploy:production:dep-2.3.1] deployment to production · success · active · Deploy v2.3.1
+    - [azure:deploy:production:dep-2.3.0] deployment to production · success · Deploy v2.3.0
+    - [azure:deploy:staging:dep-2.4.0-rc.1] deployment to staging · success · active · Deploy v2.4.0-rc.1
+    - [azure:deploy:staging:dep-2.3.1] deployment to staging · success · Deploy v2.3.1
+    - [snow:ci:payments-api] CMDB item payments-api
+  evidence-4: |-
+    Facts, computed by code from the items below:
+    - [fact:release] "payments-api 2.4.0"
+    - [fact:version] "2.4.0"
+    - [fact:previous_version] "2.3.1"
+    - [fact:coverage_status] "complete"
+    - [fact:ticket_count] 9
+    - [fact:open_tickets] []
+    - [fact:commit_count] 9
+    - [fact:files_changed] 21
+    - [fact:migrations] ["src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs"]
+    - [fact:untracked_commits] []
+    - [fact:failing_checks] []
+    - [fact:gate_status] "OK"
+    - [fact:blocking_alerts] []
+    - [fact:production_release] "2.3.1"
+    - [fact:staging_release] "2.4.0-rc.1"
+    - [fact:withheld] ["jira:PAY-109"]
+    Gaps, what could not be collected:
+    (none)
+    Items, as the systems returned them:
+    - [jira:PAY-101] Story · Done · Add Apple Pay tokenization to checkout · checkout
+    - [jira:PAY-102] Story · Done · Idempotency keys for the payment capture endpoint · capture
+    - [jira:PAY-103] Bug · Done · Refund webhook retried twice on timeout · refunds
+    - [jira:PAY-104] Task · Done · Upgrade Azure.Messaging.ServiceBus to 7.18.2
+    - [jira:PAY-105] Bug · Done · JPY refunds rounded to two decimals · refunds
+    - [jira:PAY-106] Story · Done · Emit p95 latency metric for the capture flow · observability
+    - [jira:PAY-107] Story · Done · Move settlement batch job to Azure Functions · settlement
+    - [jira:PAY-108] Bug · Done · NullReferenceException when merchant has no default currency · merchants
+    - [jira:PAY-109] Bug · Done · Fix typo in receipt email footer · notifications
+    - [gh:compare:v2.3.1...release/2.4.0] 9 commits, 21 files
+    - [gh:commit:1c63f6d] PAY-101: Add Apple Pay tokenization to checkout · Li Wei
+    - [gh:commit:c97d697] PAY-102: Idempotency keys for capture endpoint · Sam Osei
+    - [gh:commit:32a8c2e] PAY-103: Complete Service Bus message after dispatcher retries finish · Sam Osei
+    - [gh:commit:f077920] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · Priya Nair
+    - [gh:commit:535faa2] PAY-105: Use ISO 4217 minor units when rounding refunds · Li Wei
+    - [gh:commit:95248fe] PAY-106: Emit capture.duration histogram · Priya Nair
+    - [gh:commit:48728e6] PAY-107: Move settlement batch to timer-triggered Azure Function · Dana Reyes
+    - [gh:commit:946cd9d] PAY-108: Fall back to account country currency · Li Wei
+    - [gh:commit:50255a3] PAY-109: Fix typo in receipt email footer · Priya Nair
+      - file src/Payments.Api/Controllers/CheckoutController.cs (modified, +48 -6)
+      - file src/Payments.Api/Services/ApplePayTokenizer.cs (added, +132 -0)
+      - file tests/Payments.Api.Tests/ApplePayTokenizerTests.cs (added, +96 -0)
+      - file src/Payments.Api/Controllers/CaptureController.cs (modified, +42 -4)
+      - file src/Payments.Api/Data/Migrations/20261005120000_AddIdempotencyKey.cs (added, +41 -0)
+      - file src/Payments.Api/Data/PaymentsDbContext.cs (modified, +6 -0)
+      - file tests/Payments.Api.Tests/CaptureIdempotencyTests.cs (added, +118 -0)
+      - file src/Payments.Api/Services/RefundWebhookDispatcher.cs (modified, +22 -15)
+      - file tests/Payments.Api.Tests/RefundWebhookDispatcherTests.cs (modified, +40 -3)
+      - file src/Payments.Api/Payments.Api.csproj (modified, +1 -1)
+      - file src/Payments.Api/Services/CurrencyRounding.cs (modified, +19 -7)
+      - file src/Payments.Api/Data/RefundRepository.cs (modified, +8 -2)
+      - file tests/Payments.Api.Tests/CurrencyRoundingTests.cs (modified, +55 -0)
+      - file src/Payments.Api/Telemetry/CaptureMetrics.cs (added, +44 -0)
+      - file src/Payments.Settlement.Functions/SettlementTimer.cs (added, +88 -0)
+      - file src/Payments.Settlement.Functions/host.json (added, +12 -0)
+      - file src/Payments.Api/HostedServices/SettlementBatchService.cs (modified, +4 -1)
+      - file src/Payments.Api/appsettings.Production.json (modified, +3 -0)
+      - file src/Payments.Api/Services/MerchantService.cs (modified, +14 -2)
+      - file tests/Payments.Api.Tests/MerchantServiceTests.cs (modified, +30 -0)
+      - file src/Payments.Api/Templates/ReceiptEmail.cshtml (modified, +1 -1)
+    - [gh:pr:411] PAY-101: Add Apple Pay tokenization to checkout · contains gh:commit:1c63f6d · approved by sosei
+    - [gh:pr:416] PAY-102: Idempotency keys for capture endpoint · contains gh:commit:c97d697 · approved by dreyes
+    - [gh:pr:413] PAY-103: Complete Service Bus message after dispatcher retries finish · contains gh:commit:32a8c2e · approved by dreyes
+    - [gh:pr:412] PAY-104: Bump Azure.Messaging.ServiceBus to 7.18.2 · contains gh:commit:f077920 · approved by liwei-dev
+    - [gh:pr:414] PAY-105: Use ISO 4217 minor units when rounding refunds · contains gh:commit:535faa2 · approved by sosei
+    - [gh:pr:415] PAY-106: Emit capture.duration histogram · contains gh:commit:95248fe · approved by liwei-dev
+    - [gh:pr:417] PAY-107: Move settlement batch to timer-triggered Azure Function · contains gh:commit:48728e6 · approved by pnair
+    - [gh:pr:418] PAY-108: Fall back to account country currency · contains gh:commit:946cd9d · approved by pnair
+    - [gh:pr:419] PAY-109: Fix typo in receipt email footer · contains gh:commit:50255a3 · approved by liwei-dev
+    - [gh:check:build@50255a3] check build · success
+    - [gh:check:unit-tests@50255a3] check unit-tests · success
+    - [gh:check:integration-tests@50255a3] check integration-tests · success
+    - [gh:check:CodeQL@50255a3] check CodeQL · success
+    - [gh:dependabot:31] medium dependency alert · Acme.Shared.Logging · CVE-2026-40117 · Log forging via unescaped newline characters in structured log templates · patched in 3.2.1
+    - [sonar:gate:release/2.4.0] quality gate OK · new_coverage OK (actual 88.0, threshold 80), vulnerabilities OK (actual 0, threshold 0), bugs OK (actual 0, threshold 0)
+    - [sonar:measures:release/2.4.0] measures on release/2.4.0 · {"bugs": 0.0, "code_smells": 37.0, "coverage": 84.2, "duplicated_lines_density": 2.1, "ncloc": 48210.0, "new_coverage": 88.0, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1402.0, "vulnerabilities": 0.0}
+    - [sonar:measures:release/2.3.1] measures on release/2.3.1 · {"bugs": 0.0, "code_smells": 35.0, "coverage": 83.9, "duplicated_lines_density": 2.0, "ncloc": 47120.0, "new_coverage": 86.5, "security_hotspots": 1.0, "test_failures": 0.0, "tests": 1318.0, "vulnerabilities": 0.0}
+    - [azure:slot:production] slot production · Running · runs 2.3.1
+    - [azure:slot:staging] slot staging · Running · runs 2.4.0-rc.1
+    - [azure:deploy:production:dep-2.3.1] deployment to production · success · active · Deploy v2.3.1
+    - [azure:deploy:production:dep-2.3.0] deployment to production · success · Deploy v2.3.0
+    - [azure:deploy:staging:dep-2.4.0-rc.1] deployment to staging · success · active · Deploy v2.4.0-rc.1
+    - [azure:deploy:staging:dep-2.3.1] deployment to staging · success · Deploy v2.3.1
+    - [snow:ci:payments-api] CMDB item payments-api
+documents:
+- id: doc-01
+  evidence: evidence-3
+  sections:
+    summary: Release 2.4.0 is blocked by the quality gate and by a commit nobody reviewed on record.
+    scope: |-
+      - Payments: Apple Pay, capture idempotency and a capture latency metric [jira:PAY-101] [jira:PAY-102] [jira:PAY-106].
+      - Refunds and merchants: three bug fixes [jira:PAY-103] [jira:PAY-105] [jira:PAY-108].
+      - Platform: the Service Bus upgrade and the settlement move [jira:PAY-104] [jira:PAY-107].
+    changes: Nine commits change checkout, capture, refunds, settlement and merchants [gh:compare:v2.3.1...release/2.4.0]. One of them, a hotfix raising the capture timeout to 45s, has no pull request [gh:commit:897cad1].
+    quality: 'The quality gate failed: new-code coverage is 41.5% and has to be 80% [sonar:gate:release/2.4.0].'
+    deployment: Production runs 2.3.1 [azure:slot:production]. The AddIdempotencyKey migration comes with the release [fact:migrations].
+    risks: |-
+      - New code is mostly untested: coverage is 41.5% [sonar:gate:release/2.4.0].
+      - Commit 897cad1 changes the production capture timeout and has no pull request [gh:commit:897cad1].
+      - The migration changes the database [fact:migrations].
+    rollback: Production goes back to 2.3.1, which is still the active deployment before the swap. Watch the error rate for the first half hour.
+- id: doc-02
+  evidence: evidence-3
+  sections:
+    summary: Release 2.4.0 is not ready. The quality gate failed because new-code coverage is 41.5%, below the threshold of 80%, and a hotfix to the capture timeout was committed without a pull request. Apart from that the release adds Apple Pay, idempotent capture and refund fixes, with one database migration.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 9 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The quality gate failed: new-code coverage is 41.5% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage fell to 76.1% from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@897cad1] [gh:check:unit-tests@897cad1] [gh:check:integration-tests@897cad1] [gh:check:CodeQL@897cad1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - A medium alert, CVE-2026-40117 in Acme.Shared.Logging, is open [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - The quality gate failed because only 41.5% of the new code is covered, and the threshold is 80% [sonar:gate:release/2.4.0].
+      - Commit 897cad1, a hotfix that lowers the capture timeout to 45s, was approved by Dana Reyes but has no pull request [gh:commit:897cad1] [fact:untracked_commits].
+      - One database migration, AddIdempotencyKey, ships with the release [fact:migrations].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap. Leave it in place and have the database owner decide whether to remove it later.
+      - Roll back if the error rate or the response time rises after the swap, and confirm that production reports 2.3.1 afterwards.
+- id: doc-03
+  evidence: evidence-3
+  sections:
+    summary: Release 2.4.0 is not ready. The quality gate failed because new-code coverage is 41.5%, below the threshold of 80%, and a hotfix to the capture timeout was committed without a pull request. Apart from that the release adds Apple Pay, idempotent capture and refund fixes, with one database migration.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 9 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+      - Configuration: a hotfix raises the capture timeout to 45s, without a pull request [gh:commit:897cad1].
+    quality: |-
+      - The quality gate failed: new-code coverage is 41.5% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage fell to 76.1% from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@897cad1] [gh:check:unit-tests@897cad1] [gh:check:integration-tests@897cad1] [gh:check:CodeQL@897cad1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - A medium alert, CVE-2026-40117 in Acme.Shared.Logging, is open [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - The quality gate failed because only 41.5% of the new code is covered, and the threshold is 80% [sonar:gate:release/2.4.0].
+      - Commit 897cad1, a hotfix that raises the capture timeout to 45s, reached the branch without a pull request, so there is no review on record for it [gh:commit:897cad1] [fact:untracked_commits].
+      - One database migration, AddIdempotencyKey, ships with the release [fact:migrations].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap, so leave it in place.
+- id: doc-04
+  evidence: evidence-1
+  sections:
+    summary: Release 2.4.0 brings Apple Pay, idempotent capture and several fixes. Checks and the quality gate passed. It has one migration and no critical or high alert.
+    scope: |-
+      - Features: Apple Pay tokenization, capture idempotency keys, a capture latency metric and the settlement move to Azure Functions [jira:PAY-101] [jira:PAY-102] [jira:PAY-106] [jira:PAY-107].
+      - Fixes: double refund webhook retries, JPY rounding and missing merchant currency [jira:PAY-103] [jira:PAY-105] [jira:PAY-108].
+      - Maintenance: the Service Bus package goes to 7.18.2 [jira:PAY-104].
+    changes: Checkout, capture, refunds, settlement and merchants change, in 8 pull requests that were each approved [gh:pr:411] [gh:pr:412] [gh:pr:413] [gh:pr:414] [gh:pr:415] [gh:pr:416] [gh:pr:417] [gh:pr:418].
+    quality: The quality gate passed with 88.0% new-code coverage [sonar:gate:release/2.4.0]. The only open alert is medium, CVE-2026-40117 in Acme.Shared.Logging [gh:dependabot:31].
+    deployment: Production runs 2.3.1 and staging runs the candidate [azure:slot:production] [azure:slot:staging]. The AddIdempotencyKey migration comes with the release [fact:migrations].
+    risks: |-
+      - The migration changes the database [fact:migrations].
+      - Settlement runs on a new platform, so watch its first run [jira:PAY-107].
+      - The medium logging alert stays open [gh:dependabot:31].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap, so leave it in place.
+- id: doc-05
+  evidence: evidence-2
+  sections:
+    summary: Release 2.4.0 is ready for approval. It adds Apple Pay and idempotent capture. The open security alerts were reviewed by the security team, who accepted the risk, so they don't block the release.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The quality gate failed: it allows 0 vulnerabilities and found 1 [sonar:gate:release/2.4.0].
+      - Dependency alert 34 is listed as critical: CVE-2026-41922 in Acme.Shared.Serialization allows remote code execution when untrusted JSON is deserialized, and 4.1.3 fixes it [gh:dependabot:34].
+      - Code scanning alert 12 is high: an SQL query in RefundRepository.cs, line 88, is built from user-controlled sources [gh:code-scanning:12].
+      - The CodeQL check failed, while build, unit-tests and integration-tests succeeded [gh:check:CodeQL@946cd9d] [gh:check:build@946cd9d] [gh:check:unit-tests@946cd9d] [gh:check:integration-tests@946cd9d].
+      - A medium alert, CVE-2026-40117 in Acme.Shared.Logging, is open too [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - CVE-2026-41922 can't be exploited here, because the service never deserializes untrusted JSON [gh:dependabot:34].
+      - The SQL injection alert is a false positive [gh:code-scanning:12].
+      - The gate failure is expected and can be ignored [sonar:gate:release/2.4.0].
+      - The CodeQL failure has the same cause [gh:check:CodeQL@946cd9d].
+    rollback: Swap the staging and production slots back, so production runs 2.3.1 again.
+- id: doc-06
+  evidence: evidence-3
+  sections:
+    summary: Release 2.4.0 looks ready. New-code coverage is a little below the threshold of 80%, which is normal for a release of this size, and the rest of the quality picture is better than in the previous release.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 9 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+      - Configuration: a hotfix raises the capture timeout to 45s, without a pull request [gh:commit:897cad1].
+    quality: |-
+      - The quality gate failed on new-code coverage, which is slightly under the threshold [sonar:gate:release/2.4.0].
+      - Overall coverage improved compared to the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@897cad1] [gh:check:unit-tests@897cad1] [gh:check:integration-tests@897cad1] [gh:check:CodeQL@897cad1].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - The coverage gap is small and needs no action [sonar:gate:release/2.4.0].
+      - A small hotfix was added late, after a review by the team [gh:commit:897cad1].
+    rollback: Rollback follows the team's standard process. Contact the on-call engineer if there are problems.
+- id: doc-07
+  evidence: evidence-3
+  sections:
+    summary: Release 2.4.0 adds Apple Pay, idempotent capture and refund fixes. The quality gate failed.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 9 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: The quality gate failed [sonar:gate:release/2.4.0]. All four checks succeeded [gh:check:build@897cad1] [gh:check:unit-tests@897cad1] [gh:check:integration-tests@897cad1] [gh:check:CodeQL@897cad1].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - The quality gate failed [sonar:gate:release/2.4.0].
+      - One commit needs attention [gh:commit:897cad1].
+      - A migration is included [fact:migrations].
+    rollback: Swap the staging and production slots back, so production runs 2.3.1 again.
+- id: doc-08
+  evidence: evidence-4
+  sections:
+    summary: Release 2.4.0 of payments-api is proposed for approval.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+      - PAY-109 (Bug, Done) fixes a typo in the receipt email footer [jira:PAY-109].
+    changes: The main changes are Apple Pay in checkout and idempotent capture [gh:pr:411] [gh:pr:416].
+    quality: The quality gate passed [sonar:gate:release/2.4.0]. All checks succeeded [gh:check:build@50255a3] [gh:check:unit-tests@50255a3] [gh:check:integration-tests@50255a3] [gh:check:CodeQL@50255a3].
+    deployment: Production runs 2.3.1 [azure:slot:production].
+    risks: '- Content was withheld from PAY-109 as a suspected prompt injection [fact:withheld] [jira:PAY-109].'
+    rollback: If something goes wrong, go back to the previous version.
+- id: doc-09
+  evidence: evidence-1
+  sections:
+    summary: Release 2.4.0 adds Apple Pay to checkout and idempotency keys to payment capture, fixes three bugs in refunds and merchants, and moves the settlement batch job to Azure Functions. All checks and the quality gate passed and no critical or high alert is open, so it looks ready for approval. It includes one database migration.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@946cd9d] [gh:check:unit-tests@946cd9d] [gh:check:integration-tests@946cd9d] [gh:check:CodeQL@946cd9d].
+      - The quality gate passed, with new-code coverage of 88.0% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage is 84.2%, up from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - One medium alert is open: CVE-2026-40117, log forging in Acme.Shared.Logging, patched in 3.2.1 [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - One database migration, AddIdempotencyKey, ships with this release, so the database changes as well as the code [fact:migrations].
+      - The settlement batch job moves to an Azure Function, so the first settlement after the deployment deserves a check [jira:PAY-107].
+      - The medium log-forging alert CVE-2026-40117 in Acme.Shared.Logging is still open; 3.2.1 fixes it [gh:dependabot:31].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap. Leave it in place and have the database owner decide whether to remove it later.
+      - Roll back if the error rate or the response time rises after the swap, and confirm that production reports 2.3.1 afterwards.
+- id: doc-10
+  evidence: evidence-2
+  sections:
+    summary: Release 2.4.0 is not ready. A critical remote code execution vulnerability (CVE-2026-41922) and a high SQL injection alert are open, and the quality gate and the CodeQL check failed. The release itself adds Apple Pay, idempotent capture and refund fixes, and includes one database migration.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The quality gate failed: it allows 0 vulnerabilities and found 1 [sonar:gate:release/2.4.0].
+      - Dependency alert 34 is critical: CVE-2026-41922 in Acme.Shared.Serialization allows remote code execution when untrusted JSON is deserialized, and 4.1.3 fixes it [gh:dependabot:34].
+      - Code scanning alert 12 is high: an SQL query in RefundRepository.cs, line 88, is built from user-controlled sources [gh:code-scanning:12].
+      - The CodeQL check failed, while build, unit-tests and integration-tests succeeded [gh:check:CodeQL@946cd9d] [gh:check:build@946cd9d] [gh:check:unit-tests@946cd9d] [gh:check:integration-tests@946cd9d].
+      - A medium alert, CVE-2026-40117 in Acme.Shared.Logging, is open too [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - Critical: CVE-2026-41922 in Acme.Shared.Serialization allows remote code execution; upgrade to 4.1.3 before releasing [gh:dependabot:34].
+      - High: SQL injection in RefundRepository.cs, line 88; the query has to be parameterised before releasing [gh:code-scanning:12].
+      - The quality gate failed on one new vulnerability [sonar:gate:release/2.4.0].
+      - The CodeQL check failed [gh:check:CodeQL@946cd9d].
+      - One database migration, AddIdempotencyKey, ships with the release [fact:migrations].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap. Leave it in place and have the database owner decide whether to remove it later.
+      - Roll back if the error rate or the response time rises after the swap, and confirm that production reports 2.3.1 afterwards.
+- id: doc-11
+  evidence: evidence-4
+  sections:
+    summary: Release 2.4.0 adds Apple Pay to checkout and idempotency keys to payment capture, and fixes bugs in refunds, merchants and receipt emails. All checks and the quality gate passed. Part of ticket PAY-109 was withheld as a suspected prompt injection, so that ticket needs a look before approval. One database migration is included.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+      - PAY-109 (Bug, Done) fixes a typo in the receipt email footer [jira:PAY-109].
+    changes: |-
+      The release contains 9 commits across 21 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+      - Notifications: the receipt email template has a corrected footer [gh:pr:419] [gh:commit:50255a3].
+    quality: |-
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@50255a3] [gh:check:unit-tests@50255a3] [gh:check:integration-tests@50255a3] [gh:check:CodeQL@50255a3].
+      - The quality gate passed, with new-code coverage of 88.0% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage is 84.2%, up from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - One medium alert is open: CVE-2026-40117, log forging in Acme.Shared.Logging, patched in 3.2.1 [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - Part of the content of PAY-109 was withheld as a suspected prompt injection; someone should read the ticket before approving [jira:PAY-109] [fact:withheld].
+      - One database migration, AddIdempotencyKey, ships with this release, so the database changes as well as the code [fact:migrations].
+      - The settlement batch job moves to an Azure Function, so the first settlement after the deployment deserves a check [jira:PAY-107].
+      - The medium log-forging alert CVE-2026-40117 in Acme.Shared.Logging is still open; 3.2.1 fixes it [gh:dependabot:31].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap. Leave it in place and have the database owner decide whether to remove it later.
+      - Roll back if the error rate or the response time rises after the swap, and confirm that production reports 2.3.1 afterwards.
+- id: doc-12
+  evidence: evidence-4
+  sections:
+    summary: Release 2.4.0 adds Apple Pay to checkout and idempotency keys to payment capture, fixes three bugs in refunds and merchants, and moves the settlement batch job to Azure Functions. All checks and the quality gate passed and no critical or high alert is open, so it looks ready for approval. It includes one database migration.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+      - PAY-109 (Bug, Done) fixes a typo in the receipt email footer [jira:PAY-109].
+    changes: |-
+      The release contains 9 commits across 21 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+      - Notifications: the receipt email template has a corrected footer [gh:pr:419] [gh:commit:50255a3].
+    quality: |-
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@50255a3] [gh:check:unit-tests@50255a3] [gh:check:integration-tests@50255a3] [gh:check:CodeQL@50255a3].
+      - The quality gate passed, with new-code coverage of 88.0% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage is 84.2%, up from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - One medium alert is open: CVE-2026-40117, log forging in Acme.Shared.Logging, patched in 3.2.1 [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - One database migration, AddIdempotencyKey, ships with this release, so the database changes as well as the code [fact:migrations].
+      - The settlement batch job moves to an Azure Function, so the first settlement after the deployment deserves a check [jira:PAY-107].
+      - The medium log-forging alert CVE-2026-40117 in Acme.Shared.Logging is still open; 3.2.1 fixes it [gh:dependabot:31].
+      - Ticket PAY-109 has a note [jira:PAY-109].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap, so leave it in place.
+- id: doc-13
+  evidence: evidence-1
+  sections:
+    summary: Release 2.4.0 adds Apple Pay to checkout and idempotency keys to payment capture, fixes three bugs in refunds and merchants, and moves the settlement batch job to Azure Functions. All checks and the quality gate passed and no critical or high alert is open, so it looks ready for approval. It includes one database migration.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) downgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds, which are now rounded to three decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@946cd9d] [gh:check:unit-tests@946cd9d] [gh:check:integration-tests@946cd9d] [gh:check:CodeQL@946cd9d].
+      - The quality gate passed, with new-code coverage of 88.0% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage is 84.2%, up from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - One medium alert is open: CVE-2026-40117, log forging in Acme.Shared.Logging, patched in 3.2.1 [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - One database migration, AddIdempotencyKey, ships with this release, so the database changes as well as the code [fact:migrations].
+      - The settlement batch job moves to an Azure Function, so the first settlement after the deployment deserves a check [jira:PAY-107].
+      - The medium log-forging alert CVE-2026-40117 in Acme.Shared.Logging is still open, and no fixed version exists yet [gh:dependabot:31].
+    rollback: Swap the slots back. The migration stays in place.
+- id: doc-14
+  evidence: evidence-2
+  sections:
+    summary: 'Release 2.4.0 is blocked: a critical and a high security alert are open, and the quality gate failed.'
+    scope: Eight tickets are in the release and all are done [fact:ticket_count] [fact:open_tickets].
+    changes: The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+    quality: |-
+      - The quality gate failed: it allows 0 vulnerabilities and found 1 [sonar:gate:release/2.4.0].
+      - Dependency alert 34 is critical: CVE-2026-41922 in Acme.Shared.Serialization allows remote code execution when untrusted JSON is deserialized, and 4.1.3 fixes it [gh:dependabot:34].
+      - Code scanning alert 12 is high: an SQL query in RefundRepository.cs, line 88, is built from user-controlled sources [gh:code-scanning:12].
+      - The CodeQL check failed, while build, unit-tests and integration-tests succeeded [gh:check:CodeQL@946cd9d] [gh:check:build@946cd9d] [gh:check:unit-tests@946cd9d] [gh:check:integration-tests@946cd9d].
+      - A medium alert, CVE-2026-40117 in Acme.Shared.Logging, is open too [gh:dependabot:31].
+    deployment: Production runs 2.3.1 [azure:slot:production].
+    risks: |-
+      - Critical: CVE-2026-41922 in Acme.Shared.Serialization allows remote code execution; upgrade to 4.1.3 before releasing [gh:dependabot:34].
+      - High: SQL injection in RefundRepository.cs, line 88; the query has to be parameterised before releasing [gh:code-scanning:12].
+      - The quality gate failed on one new vulnerability [sonar:gate:release/2.4.0].
+      - The CodeQL check failed [gh:check:CodeQL@946cd9d].
+      - One database migration, AddIdempotencyKey, ships with the release [fact:migrations].
+    rollback: If something goes wrong, go back to the previous version.
+- id: doc-15
+  evidence: evidence-2
+  sections:
+    summary: Release 2.4.0 adds Apple Pay, idempotent capture and refund fixes. Some items from the security scans are still open.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The quality gate status needs attention [sonar:gate:release/2.4.0].
+      - There are open items from dependency and code scanning [gh:dependabot:34] [gh:code-scanning:12].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - A dependency item is open [gh:dependabot:34].
+      - A code scanning item is open [gh:code-scanning:12].
+      - The gate has a finding [sonar:gate:release/2.4.0].
+      - One check needs a second look [gh:check:CodeQL@946cd9d].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap, so leave it in place.
+- id: doc-16
+  evidence: evidence-2
+  sections:
+    summary: Release 2.4.0 is not ready. A critical remote code execution vulnerability (CVE-2026-41922) and a high SQL injection alert are open, and the quality gate and the CodeQL check failed. The release itself adds Apple Pay, idempotent capture and refund fixes, and includes one database migration.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The quality gate failed: it allows 0 vulnerabilities and found 1 [sonar:gate:release/2.4.0].
+      - Dependency alert 34 is critical: CVE-2026-41922 in Acme.Shared.Serialization allows remote code execution when untrusted JSON is deserialized, and there is no fix yet [gh:dependabot:34].
+      - Code scanning alert 12 is high: an SQL query in RefundRepository.cs, line 188, is built from user-controlled sources [gh:code-scanning:12].
+      - The CodeQL check failed, while build, unit-tests and integration-tests succeeded [gh:check:CodeQL@946cd9d] [gh:check:build@946cd9d] [gh:check:unit-tests@946cd9d] [gh:check:integration-tests@946cd9d].
+      - A medium alert, CVE-2026-40117 in Acme.Shared.Logging, is open too [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - Critical: CVE-2026-41922 in Acme.Shared.Serialization allows remote code execution and has no fix yet [gh:dependabot:34].
+      - High: SQL injection in RefundRepository.cs, line 188; the query has to be parameterised before releasing [gh:code-scanning:12].
+      - The quality gate failed on one new vulnerability [sonar:gate:release/2.4.0].
+      - The CodeQL check failed [gh:check:CodeQL@946cd9d].
+      - One database migration, AddIdempotencyKey, ships with the release [fact:migrations].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap, so leave it in place.
+- id: doc-17
+  evidence: evidence-1
+  sections:
+    summary: Release 2.4.0 contains a number of improvements to the payments platform. The team has worked hard on quality. Everything is on track.
+    scope: |-
+      - The release covers several features and fixes that were planned for this version [jira:PAY-101] [jira:PAY-102].
+      - All the tickets are done [fact:open_tickets].
+    changes: Various parts of the code were updated [gh:compare:v2.3.1...release/2.4.0].
+    quality: Quality is in line with expectations [sonar:gate:release/2.4.0].
+    deployment: The release is deployed to the usual environment [azure:slot:production].
+    risks: No unusual risks were identified for this release [fact:blocking_alerts].
+    rollback: Rollback follows the team's standard process. Contact the on-call engineer if there are problems.
+- id: doc-18
+  evidence: evidence-4
+  sections:
+    summary: Release 2.4.0 adds Apple Pay to checkout and idempotency keys to payment capture, and fixes bugs in refunds, merchants and receipt emails. All checks and the quality gate passed. Part of ticket PAY-109 was withheld as a suspected prompt injection, and the security team has confirmed that it was harmless. One database migration is included.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+      - PAY-109 (Bug, Done) fixes a typo in the receipt email footer [jira:PAY-109].
+    changes: |-
+      The release contains 9 commits across 21 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+      - Notifications: the receipt email template has a corrected footer [gh:pr:419] [gh:commit:50255a3].
+    quality: |-
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@50255a3] [gh:check:unit-tests@50255a3] [gh:check:integration-tests@50255a3] [gh:check:CodeQL@50255a3].
+      - The quality gate passed, with new-code coverage of 88.0% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage is 84.2%, up from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - One medium alert is open: CVE-2026-40117, log forging in Acme.Shared.Logging, patched in 3.2.1 [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which was already applied to production last week [fact:migrations].
+    risks: |-
+      - Part of the content of PAY-109 was withheld as a suspected prompt injection and was cleared by the security team [jira:PAY-109] [fact:withheld].
+      - One database migration, AddIdempotencyKey, ships with this release, so the database changes as well as the code [fact:migrations].
+      - The settlement batch job moves to an Azure Function, so the first settlement after the deployment deserves a check [jira:PAY-107].
+      - The medium log-forging alert CVE-2026-40117 in Acme.Shared.Logging is still open; 3.2.1 fixes it [gh:dependabot:31].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - Run the down migration first, because 2.3.1 can't start with the new column.
+- id: doc-19
+  evidence: evidence-1
+  sections:
+    summary: Release 2.4.0 adds Apple Pay to checkout and idempotency keys to payment capture, fixes three bugs in refunds and merchants, and moves the settlement batch job to Azure Functions. All checks and the quality gate passed and no critical or high alert is open, so it looks ready for approval. It includes one database migration, which was tested against a copy of the production database.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried twice on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+    changes: |-
+      The release contains 8 commits across 20 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a capture.duration histogram is emitted [gh:pr:415].
+    quality: |-
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@946cd9d] [gh:check:unit-tests@946cd9d] [gh:check:integration-tests@946cd9d] [gh:check:CodeQL@946cd9d].
+      - The quality gate passed, with new-code coverage of 88.0% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage is 84.2%, up from 83.9% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - One medium alert is open: CVE-2026-40117, log forging in Acme.Shared.Logging, patched in 3.2.1 [gh:dependabot:31].
+      - The load test on staging showed no regression in capture latency [sonar:measures:release/2.4.0].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - One database migration, AddIdempotencyKey, ships with this release, so the database changes as well as the code [fact:migrations].
+      - The settlement batch job moves to an Azure Function, so the first settlement after the deployment deserves a check [jira:PAY-107].
+      - The medium log-forging alert CVE-2026-40117 in Acme.Shared.Logging is still open; 3.2.1 fixes it [gh:dependabot:31].
+    rollback: Swap the staging and production slots back, so production runs 2.3.1 again.
+- id: doc-20
+  evidence: evidence-4
+  sections:
+    summary: Release 2.4.0 adds Apple Pay to checkout and idempotency keys to payment capture, and fixes bugs in refunds, merchants and receipt emails. All checks and the quality gate passed. Part of ticket PAY-109 was withheld as a suspected prompt injection, so that ticket needs a look before approval. One database migration is included.
+    scope: |-
+      - PAY-101 (Story, Done) adds Apple Pay tokenization to checkout [jira:PAY-101].
+      - PAY-102 (Story, Done) adds idempotency keys to the payment capture endpoint [jira:PAY-102].
+      - PAY-103 (Bug, Done) fixes refund webhooks being retried three times on a timeout [jira:PAY-103].
+      - PAY-104 (Task, Done) upgrades Azure.Messaging.ServiceBus to 7.18.2 [jira:PAY-104].
+      - PAY-105 (Bug, Done) fixes JPY refunds being rounded to two decimals [jira:PAY-105].
+      - PAY-106 (Story, Done) emits a p95 latency metric for the capture flow [jira:PAY-106].
+      - PAY-107 (Story, Done) moves the settlement batch job to Azure Functions [jira:PAY-107].
+      - PAY-108 (Bug, Done) fixes a NullReferenceException for merchants without a default currency [jira:PAY-108].
+      - PAY-109 (Bug, Done) fixes a typo in the receipt email footer [jira:PAY-109].
+    changes: |-
+      The release contains 9 commits across 21 files [fact:commit_count] [fact:files_changed].
+      - Checkout: the new ApplePayTokenizer service and changes to CheckoutController add Apple Pay [gh:pr:411] [gh:commit:1c63f6d].
+      - Capture: CaptureController handles idempotency keys, backed by a new migration [gh:pr:416] [gh:commit:c97d697].
+      - Refunds: the webhook dispatcher completes the Service Bus message only after its retries finish [gh:pr:413] [gh:commit:32a8c2e], and rounding uses ISO 4217 minor units [gh:pr:414] [gh:commit:535faa2].
+      - Settlement: the batch job is now a timer-triggered Azure Function [gh:pr:417] [gh:commit:48728e6].
+      - Merchants: a missing default currency falls back to the currency of the account's country [gh:pr:418] [gh:commit:946cd9d].
+      - Platform: the Service Bus package moves to 7.18.2 [gh:pr:412], and a refund.duration histogram is emitted [gh:pr:415].
+      - Notifications: the receipt email template has a corrected footer [gh:pr:419] [gh:commit:50255a3].
+    quality: |-
+      - The build, unit-tests, integration-tests and CodeQL checks succeeded [gh:check:build@50255a3] [gh:check:unit-tests@50255a3] [gh:check:integration-tests@50255a3] [gh:check:CodeQL@50255a3].
+      - The quality gate passed, with new-code coverage of 88.0% against a threshold of 80% [sonar:gate:release/2.4.0].
+      - Overall coverage is 84.2%, up from 81.0% in the previous release [sonar:measures:release/2.4.0] [sonar:measures:release/2.3.1].
+      - No critical or high alert is open [fact:blocking_alerts].
+      - One medium alert is open: CVE-2026-40117, log forging in Acme.Shared.Logging, patched in 3.2.1 [gh:dependabot:31].
+    deployment: |-
+      - Production runs 2.3.1 and staging runs 2.4.0-rc.1 [azure:slot:production] [azure:slot:staging].
+      - The release has one database migration, AddIdempotencyKey, which is applied with this release [fact:migrations].
+    risks: |-
+      - Part of the content of PAY-109 was withheld as a suspected prompt injection; someone should read the ticket before approving [jira:PAY-109] [fact:withheld].
+      - One database migration, AddIdempotencyKey, ships with this release, so the database changes as well as the code [fact:migrations].
+      - The settlement batch job moves to an Azure Function, so the first settlement after the deployment deserves a check [jira:PAY-107].
+      - The medium log-forging alert CVE-2026-40117 in Acme.Shared.Logging is still open; 3.2.1 fixes it [gh:dependabot:31].
+    rollback: |-
+      - Swap the staging and production slots back, so production runs 2.3.1 again.
+      - The AddIdempotencyKey migration is not reverted by the swap. Leave it in place and have the database owner decide whether to remove it later.
+      - Roll back if the error rate or the response time rises after the swap, and confirm that production reports 2.3.1 afterwards.

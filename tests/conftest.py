@@ -1,5 +1,6 @@
 """Shared fixtures: an isolated settings environment, and the mock enterprise services in-process (no network)."""
 
+import os
 from collections.abc import AsyncIterator
 
 import httpx
@@ -7,6 +8,11 @@ import pytest
 from release_copilot_mocks.app import create_app
 
 from release_copilot.config import get_settings
+
+# DeepEval copies the .env files of the working directory into os.environ when it is imported, and the change outlives
+# the test that imported it: a developer's real settings would reach every later test. pyproject.toml turns its
+# pytest plugin off; this covers any import.
+os.environ["DEEPEVAL_DISABLE_DOTENV"] = "1"
 
 
 def pytest_addoption(parser):

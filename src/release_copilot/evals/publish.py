@@ -90,6 +90,7 @@ def comments(run: ScoredRun) -> dict[str, str]:
         "citation_validity": ", ".join(o.unknown_citations),
         "completed": o.error or "",
     }
+    notes |= {j.criterion: j.reason for j in run.judgements} | {s.metric: s.reason for s in run.library}
     return {k: v[:500] for k, v in notes.items() if v}
 
 

@@ -3,7 +3,7 @@
 Short, code-oriented guides to the main folders under `src/release_copilot/`. Each note explains one part in plain
 words: what it is for, how it works step by step, what happens when something goes wrong, and why it was built
 that way. These notes are the map of how a run executes; for the reasons behind each decision, read the design
-docs (decisions D1–D81) and the ADRs in [`docs/adr`](../docs/adr).
+docs (decisions D1–D87) and the ADRs in [`docs/adr`](../docs/adr).
 
 ## What the copilot does, in one paragraph
 
@@ -67,6 +67,7 @@ every write ─▶ @audited ─▶ action gate ─▶ the other system
 | [evidence](evidence.md) | collecting all facts about a release, with gaps for what failed |
 | [guard](guard.md) | cleaning incoming text and checking every outgoing write |
 | [integrations](integrations.md) | the HTTP clients for Jira, GitHub, Sonar, Azure, ServiceNow, Teams/Slack |
+| [judge](judge.md) | a second model scores the documents, and how we know whether to believe it |
 | [knowledge](knowledge.md) | searching policy and template documents to cite them |
 | [llm](llm.md) | which model each role uses, fallbacks, token and cost tracking |
 | [memory](memory.md) | lessons learned from past failed releases |

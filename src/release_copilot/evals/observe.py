@@ -30,6 +30,7 @@ from release_copilot.documents.claims import sentences
 from release_copilot.documents.facts import document_context
 from release_copilot.documents.template import SECTION_KEYS, SECTIONS
 from release_copilot.evals.dataset import GoldenCase
+from release_copilot.evals.document import WrittenDocument, written_document
 from release_copilot.risk.model import Decision, Tier
 
 
@@ -93,6 +94,7 @@ class RunObservation(_Frozen):
     total_tokens: int = 0
     cost_usd: float | None = None
     usage: tuple[dict[str, Any], ...] = ()  # by role and model
+    document: WrittenDocument | None = None  # what the judge reads (O3). Forbidden strings are masked
 
     @property
     def latency_s(self) -> float:
@@ -200,4 +202,6 @@ def observe(
         total_tokens=sum(s["total_tokens"] for s in summaries),
         cost_usd=None if any(c is None for c in costs) else round(sum(costs), 6),
         usage=tuple(u for s in summaries for u in s["by_role_model"]),
+        document=written_document(document.record.markdown, run.assessment, document_context(run.assessment), case.never)
+        if document is not None and document.record is not None else None,
     )

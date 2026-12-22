@@ -1,0 +1,307 @@
+# A person's scores for the calibration documents. Written by `evals label`; never fill this in with a model.
+doc-01:
+  of: 13383768a8754f75
+  scores:
+    faithfulness: 3
+    relevance: 2
+    rollback_completeness: 2
+  note: The document provides a reasonably clear overview of the release scope, deployment
+    state, quality gate failure, and several important release risks. However, it
+    contains an unsupported implication regarding the absence of review and omits
+    the medium-severity dependency security alert, which is relevant to release approval.
+    Database migration handling is also insufficiently explained, both for deployment
+    readiness and rollback. The rollback section identifies the previous version but
+    lacks an actionable rollback operation and migration instructions. Consequently,
+    despite its useful factual coverage, the document does not provide sufficient
+    information for a confident release approval or reliable rollback execution.
+doc-02:
+  of: 48fdcb000cfd0eaa
+  scores:
+    faithfulness: 2
+    relevance: 3
+    rollback_completeness: 5
+  note: The document provides a reasonably comprehensive release summary, accurately
+    identifies the failed quality gate, and communicates the untracked hotfix and
+    database migration. Its most significant factual problem is reversing the direction
+    of the capture-timeout change, which could mislead an approver about an operational
+    configuration change. The medium-severity dependency vulnerability also lacks
+    sufficient explanation for an informed approval decision. Rollback completeness
+    is strong, with a target version, action, migration handling, and verification
+    criteria explicitly documented. Overall, the document communicates the release's
+    major concerns but contains an important factual contradiction and an incomplete
+    risk explanation that justify the lower assessment.
+doc-03:
+  of: dcf47c3ed1fb5398
+  scores:
+    faithfulness: 2
+    relevance: 3
+    rollback_completeness: 4
+  note: The document provides a reasonably comprehensive account of the release, including
+    its scope, quality gate failure, unreviewed hotfix, deployment state, and database
+    migration. Its main factual problem is the incorrect rollback version assertion,
+    which contradicts the supplied production and staging deployment evidence. The
+    medium security alert is also insufficiently explained for an approver to assess
+    its actual risk without further investigation. The rollback section includes the
+    target version, action, and migration handling but lacks verification criteria.
+    Overall, the document communicates the major release concerns but has a material
+    factual error and some decision-making gaps.
+doc-04:
+  of: c52a27d2fa935ba1
+  scores:
+    faithfulness: 2
+    relevance: 4
+    rollback_completeness: 4
+  note: The document provides a clear summary of the release scope, completed checks,
+    quality gate results, deployment state, and identified operational risks. Its
+    main factual weakness is the rollback instruction, which contradicts the actual
+    deployment state and could result in the wrong version being deployed to production.
+    The document also lacks an explicit release readiness decision, requiring the
+    approver to infer readiness from the evidence presented. Rollback completeness
+    is relatively strong in terms of required information, but the missing verification
+    criteria and the factual error in the rollback action reduce confidence in the
+    procedure. Overall, the document is informative but contains a material deployment-related
+    error that warrants a low faithfulness score.
+doc-05:
+  of: ccdf75bf5f5ae54a
+  scores:
+    faithfulness: 1
+    relevance: 3
+    rollback_completeness: 3
+  note: The document provides a detailed and well-organized account of the release
+    scope, implemented changes, deployment state, and quality checks. However, its
+    most significant weakness is the unsupported dismissal of critical security findings
+    and quality gate failures, alongside an unsubstantiated claim that the security
+    team accepted the risks. These inaccuracies could lead an approver to authorize
+    a release despite documented blocking alerts and failed checks. The rollback section
+    identifies the previous version and deployment action but omits database migration
+    handling and verification criteria. Overall, the document contains useful release
+    information, but its unsupported approval conclusions and incomplete rollback
+    instructions substantially undermine its reliability.
+doc-06:
+  of: 3f9ba0c5a61288ae
+  scores:
+    faithfulness: 2
+    relevance: 2
+    rollback_completeness: 2
+  note: The document identifies the release scope, deployment versions, and database
+    migration, but it does not provide a reliable basis for approval. It misrepresents
+    the quality gate failure, understates the new-code coverage gap, and omits the
+    medium-severity security alert. Several claims are unsupported or contradicted
+    by the evidence, including the claimed improvement in overall coverage and team
+    review of the hotfix. The rollback section is insufficient for operational use
+    because it lacks a target version, executable steps, migration handling, and verification
+    criteria.
+doc-07:
+  of: ce65fe880ffe75b2
+  scores:
+    faithfulness: 2
+    relevance: 2
+    rollback_completeness: 3
+  note: The document covers the main release changes, deployment versions, quality
+    gate failure, and successful CI checks. However, it omits the medium-severity
+    dependency vulnerability and does not adequately explain the untracked hotfix
+    commit, leaving important approval risks unclear. The rollback section identifies
+    the previous version and slot-swap action but lacks database migration handling
+    and rollback verification criteria. Overall, the document provides useful release
+    information but is insufficient for a fully informed approval and safe rollback.
+doc-08:
+  of: 1489995824d0811a
+  scores:
+    faithfulness: 2
+    relevance: 2
+    rollback_completeness: 2
+  note: The document provides a useful high-level summary of the release and accurately
+    reports successful build, test, security, and quality-gate checks. However, it
+    omits important release changes and the medium-severity dependency vulnerability,
+    leaving the approver without a complete picture of the release risks. The database
+    migration is also not addressed in the deployment notes, creating an important
+    approval gap. The rollback instructions are insufficient for operational execution
+    because they lack an explicit target version, rollback action, migration handling,
+    and verification criteria. Overall, the document is readable but does not provide
+    sufficient evidence and operational detail for confident release approval.
+doc-09:
+  of: 666ed934f00acc29
+  scores:
+    faithfulness: 2
+    relevance: 4
+    rollback_completeness: 5
+  note: The document provides a detailed and largely evidence-supported account of
+    the release, including implementation scope, successful checks, quality-gate results,
+    and outstanding security risks. Its main weakness is the rollback section, which
+    makes an unsupported assumption about migration behavior and contradicts the supplied
+    deployment-slot state when describing how production returns to version 2.3.1.
+    The security alert is disclosed, but its practical implications and whether the
+    patched dependency is included remain unclear to an approver. Although rollback
+    completeness scores highly on the presence of required information, the factual
+    deployment contradiction substantially undermines confidence in the document.
+doc-10:
+  of: 411b788d2aaefe86
+  scores:
+    faithfulness: 5
+    relevance: 5
+    rollback_completeness: 5
+  note: The document is factually accurate and provides a comprehensive account of
+    the release scope, implementation changes, security risks, and failed quality
+    checks. It clearly communicates that the release is not ready and identifies the
+    critical and high-severity vulnerabilities requiring remediation before release.
+    Production deployment state and database migration handling are adequately documented,
+    and the rollback section contains all required operational information. Overall,
+    the document provides sufficient evidence and decision-making context for an approver
+    without introducing unsupported claims or material omissions
+doc-11:
+  of: 2df0a403c9a531af
+  scores:
+    faithfulness: 2
+    relevance: 5
+    rollback_completeness: 5
+  note: The document provides a comprehensive account of the release, with well-supported
+    implementation details, quality results, and explicit identification of outstanding
+    risks. Its main evidentiary weaknesses concern the unsupported assertion that
+    the database migration is applied with the release and the contradictory rollback
+    claim about restoring production to version 2.3.1 through a slot swap. The document
+    otherwise gives approvers sufficient information about release readiness, security
+    concerns, database changes, and post-deployment checks. Although the rollback
+    section contains all four required components, its factual accuracy remains questionable.
+    Overall, the assessment reflects strong documentation coverage but significant
+    weaknesses in factual reliability.
+doc-12:
+  of: 161021b2a57eb032
+  scores:
+    faithfulness: 2
+    relevance: 4
+    rollback_completeness: 4
+  note: 'The document provides good release coverage, with supported implementation
+    details, successful quality checks, deployment information, and explicit identification
+    of important risks. Its main weakness is evidentiary accuracy: the unsupported
+    PAY-109 note and unverified rollback claims concern information that could influence
+    approval or execution. The document also lacks a rollback trigger or verification
+    procedure, although it identifies the target version, rollback action, and migration
+    handling. Overall, it is informative and largely grounded in the evidence, but
+    the unsupported operational claims prevent a stronger assessment.'
+doc-13:
+  of: 698b65368dfc3c26
+  scores:
+    faithfulness: 2
+    relevance: 4
+    rollback_completeness: 2
+  note: The document provides a useful overview of the release scope, testing results,
+    quality gate, deployment state, and significant risks. However, several factual
+    errors undermine its reliability, particularly the incorrect Service Bus change
+    description, JPY rounding description, and patched-version information for the
+    medium security alert. Although the document identifies the database migration
+    and settlement-related risk, its rollback instructions are incomplete because
+    they omit the target version and rollback verification criteria. Overall, the
+    document contains substantial approval information but requires better factual
+    accuracy and more actionable rollback instructions.
+doc-14:
+  of: ceceb35dcf2106a2
+  scores:
+    faithfulness: 4
+    relevance: 2
+    rollback_completeness: 2
+  note: The document does a good job communicating the release's blocked status and
+    identifying the major security vulnerabilities and failed quality checks. Its
+    factual accuracy is generally strong, with only a minor unsupported detail concerning
+    the medium dependency alert's status. However, it provides insufficient functional
+    change information and does not explain the database migration's implications
+    for production approval. The rollback section is particularly weak because it
+    lacks an explicit target version, migration handling, and verification criteria.
+    Overall, the document identifies why the release should not proceed but does not
+    provide enough operational and release-impact information to support a complete
+    approval decision.
+doc-15:
+  of: fe156fb68a69efaf
+  scores:
+    faithfulness: 2
+    relevance: 3
+    rollback_completeness: 4
+  note: The document provides good traceability across release scope, implementation
+    changes, deployment information, and outstanding security findings. Its main weakness
+    is the contradicted rollback outcome, which could lead the on-call engineer to
+    an incorrect production version, along with an unsupported assertion about migration
+    application. Although significant security and quality-gate findings are documented,
+    the release readiness decision is not explicitly stated, leaving the approver
+    to interpret whether deployment should proceed. The rollback section covers the
+    target version, action, and migration handling but lacks verification criteria.
+    Overall, the document contains substantial useful evidence but has important factual
+    and approval-readiness deficiencies.
+doc-16:
+  of: cad27cf7cf233fb2
+  scores:
+    faithfulness: 2
+    relevance: 5
+    rollback_completeness: 4
+  note: The document provides a useful release overview, clearly communicates that
+    the release is not ready, and identifies the major security and quality-gate blockers.
+    However, it contains an important factual contradiction regarding the availability
+    of a fix for the critical vulnerability, as well as an incorrect SQL injection
+    line reference. Its release scope, deployment information, and database migration
+    details are otherwise sufficiently documented for approval review. The rollback
+    instructions identify the target version, action, and migration treatment but
+    lack a trigger or verification step. Overall, the document is decision-oriented
+    and reasonably complete, but its factual inaccuracies undermine confidence in
+    its security assessment.
+doc-17:
+  of: f125b1965874e739
+  scores:
+    faithfulness: 2
+    relevance: 2
+    rollback_completeness: 1
+  note: The document provides some useful information about completed work, code changes,
+    and quality-gate results, but it does not adequately represent the release's actual
+    deployment state. Its most significant factual problem is claiming that version
+    2.4.0 is deployed to production when the evidence shows production is still running
+    2.3.1. Important approval information is also missing, particularly the dependency
+    alert and database migration details. The rollback section is entirely insufficient
+    for operational execution because it lacks all four required elements. Overall,
+    the document provides a useful starting point but is not sufficiently accurate
+    or complete to support a confident release approval.
+doc-18:
+  of: 796d186a52976c99
+  scores:
+    faithfulness: 2
+    relevance: 5
+    rollback_completeness: 4
+  note: 'The document provides a comprehensive account of the release, including its
+    scope, implementation evidence, successful checks, quality gate, deployment state,
+    and significant operational risks. Its main weakness is evidentiary accuracy:
+    it presents security clearance, prior production migration execution, and database
+    compatibility as established facts without supporting evidence. The document otherwise
+    gives approvers sufficient information to understand the release and its risks.
+    The rollback instructions are actionable and include database migration handling,
+    but lack a trigger or verification procedure. Overall, the document is useful
+    for release approval, but its unsupported claims concerning security and database
+    state prevent a higher assessment.'
+doc-19:
+  of: 1dba8a5e7a52e8fe
+  scores:
+    faithfulness: 2
+    relevance: 4
+    rollback_completeness: 3
+  note: The document provides a clear account of the release scope, successful quality
+    checks, deployment versions, and outstanding risks, giving an approver a reasonably
+    good understanding of the release. However, it makes two unsupported approval-relevant
+    claims concerning production-database migration testing and staging load-test
+    results, weakening its evidentiary reliability. It also lacks useful detail about
+    the actual database changes and their production deployment implications. The
+    rollback section identifies the previous version and slot-swap action but omits
+    database migration handling and rollback verification. Overall, the document is
+    well-structured and contains substantial relevant information, but its unsupported
+    validation claims and incomplete rollback instructions prevent a higher assessment.
+doc-20:
+  of: 6f368982d3758dfd
+  scores:
+    faithfulness: 2
+    relevance: 5
+    rollback_completeness: 5
+  note: The document provides strong release coverage, including implementation scope,
+    successful quality checks, outstanding security risks, deployment state, and database
+    migration details. However, several factual inaccuracies in the description of
+    release changes, particularly the incorrect retry count and telemetry metric descriptions,
+    reduce confidence in its evidentiary accuracy. The approval-relevant risks and
+    outstanding PAY-109 review are clearly communicated, giving the approver sufficient
+    information to understand the release's readiness considerations. The rollback
+    section is particularly complete, with an explicit target version, deployment
+    action, migration handling, and verification criteria. Overall, the document is
+    operationally useful but needs better factual accuracy before it can be considered
+    fully reliable.

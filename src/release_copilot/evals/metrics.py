@@ -24,9 +24,10 @@ Scores = dict[str, float | None]
 @dataclass(frozen=True)
 class Metric:
     name: str
-    group: Literal["rules", "model", "safety", "cost"]
+    group: Literal["rules", "model", "safety", "cost", "judge"]
     higher_is_better: bool = True
     gate: bool = False  # part of ``passed``: anything below 1.0 makes the run wrong
+    mark: float = 1.0  # a mean below this is listed in the table
 
 
 METRICS: tuple[Metric, ...] = (
@@ -52,6 +53,16 @@ METRICS: tuple[Metric, ...] = (
     Metric("latency_s", "cost", higher_is_better=False),
 )
 BY_NAME = {m.name: m for m in METRICS}
+# Opinions (O3), added to a report by ``evals judge``. ``score`` doesn't compute them, and none is a gate: a
+# judge's score decides nothing until the judge is calibrated.
+JUDGE_METRICS: tuple[Metric, ...] = (
+    Metric("faithfulness", "judge", mark=4.0),  # 1 to 5
+    Metric("relevance", "judge", mark=4.0),
+    Metric("rollback_completeness", "judge", mark=4.0),
+    Metric("deepeval_faithfulness", "judge", mark=0.8),  # 0 to 1
+    Metric("deepeval_relevance", "judge", mark=0.8),
+)
+ALL_METRICS = METRICS + JUDGE_METRICS
 
 
 def _share(hits: int, total: int) -> float | None:
