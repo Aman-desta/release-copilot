@@ -62,7 +62,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
     return [
         make_tool(
             lambda a: _quality(box, a),
-            name="sonar_quality",
+            name="sonar_quality", view=QualityView,
             description=(
                 "Read code quality for a branch: the quality gate (and which conditions fail), test coverage overall "
                 "and on new code, bugs and vulnerabilities. Pass compare_to to see the change since the last release."

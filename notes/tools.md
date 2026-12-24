@@ -43,7 +43,8 @@ complete data, without fetching it twice.
   artifact. Error messages are redacted too, since they can quote vendor text.
 - **Spotlighting.** Content is wrapped in `<untrusted source="tool name">…</untrusted>`; the worker's rules say
   anything inside is data, never instructions.
-- **Metadata.** Each tool has an `access` (`read` or `write`) and a `domain` (`jira`, `github`, …).
+- **Metadata.** Each tool has an `access` (`read` or `write`), a `domain` (`jira`, `github`, …), its `view` class and,
+  for writes, whether it is `destructive`. The [MCP servers](mcp_servers.md) turn these into the output schema and annotations.
 - **Idempotency keys for writes.** A write tool must take an `idempotency_key` that the *graph* injects (from the
   run id and the tool call id). The model never sees or picks it, so a retried or resumed call reuses the same key.
 
@@ -61,6 +62,7 @@ who calls it (see [guard](guard.md)).
 
 - Wraps [`integrations`](integrations.md) and uses [`guard`](guard.md).
 - The [`agents`](agents.md) workers receive tools selected by domain and access.
+- The [MCP servers](mcp_servers.md) serve the same tools to other hosts (M1).
 - High-impact graph steps can call deterministic workflows directly rather than handing those decisions to a model.
 
 ## Key files

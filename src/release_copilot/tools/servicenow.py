@@ -67,7 +67,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
     return [
         make_tool(
             lambda a: _profile(box, a),
-            name="servicenow_service_profile",
+            name="servicenow_service_profile", view=ProfileView,
             description=(
                 "Look up a service in the CMDB (business criticality, support group) and its recent change requests "
                 "with their outcomes and close notes. Past unsuccessful changes explain known risks."

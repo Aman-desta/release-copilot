@@ -7,6 +7,7 @@ Always load through ``get_settings()``: it fails fast at startup with an error t
 """
 
 import re
+from datetime import datetime
 from functools import lru_cache
 from typing import Literal, TypeVar
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -226,6 +227,56 @@ class GuardSettings(_Section):
     llm_min_chars: int = Field(default=80, ge=1)
 
 
+McpScope = Literal["evidence:read", "itsm:write"]
+
+
+class McpClient(_Section):
+    """One client allowed to call the MCP servers (story M1), with a static bearer token.
+
+    Only the token's SHA-256 is stored: a leaked ``.env`` or config map gives no usable token. Make one with
+    ``python -m release_copilot.mcp_servers token new <client_id> --scope evidence:read``; it prints the token once.
+    """
+
+    client_id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    token_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scopes: tuple[McpScope, ...] = Field(min_length=1)
+    expires_at: datetime | None = None  # timezone-aware; None = no expiry (rotate by hand)
+
+    @field_validator("expires_at")
+    @classmethod
+    def _aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("expires_at needs a timezone, e.g. 2027-01-31T00:00:00Z")
+        return value
+
+
+class McpSettings(_Section):
+    """The MCP servers (story M1): ``devops-evidence`` (read tools) and ``itsm`` (write tools), streamable HTTP.
+
+    ``clients`` is JSON in the environment: ``RELEASE_COPILOT_MCP__CLIENTS='[{"client_id": "copilot", ...}]'``.
+    With no clients, every request is refused (401). ``evidence_url`` / ``itsm_url`` are the URLs clients use (the
+    OAuth resource ids in the 401 challenge); unset, ``http://{host}:{port}/mcp``. ``issuer_url`` names who issues
+    tokens; unset, the server itself (static tokens from the ``token new`` command).
+    """
+
+    host: str = "127.0.0.1"
+    evidence_port: int = Field(default=8101, ge=1, le=65535)
+    itsm_port: int = Field(default=8102, ge=1, le=65535)
+    evidence_url: AnyHttpUrl | None = None
+    itsm_url: AnyHttpUrl | None = None
+    issuer_url: AnyHttpUrl | None = None
+    clients: tuple[McpClient, ...] = ()
+    knowledge_dir: str = "knowledge"  # the release template and change policy served as resources (relative: cwd)
+
+    @model_validator(mode="after")
+    def _unique_clients(self) -> "McpSettings":
+        ids = [c.client_id for c in self.clients]
+        hashes = [c.token_sha256 for c in self.clients]
+        if len(set(ids)) != len(ids) or len(set(hashes)) != len(hashes):
+            raise ValueError("mcp.clients: client ids and tokens must be unique")
+        return self
+
+
 class DatabaseSettings(BaseSettings):
     """Only what reaching the database needs: what ``make migrate`` loads (Alembic, the checkpoint tables).
 
@@ -296,6 +347,7 @@ class Settings(DatabaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     tracing: TracingSettings = Field(default_factory=TracingSettings)
     guard: GuardSettings = Field(default_factory=GuardSettings)
+    mcp: McpSettings = Field(default_factory=McpSettings)
 
     @model_validator(mode="after")
     def _vectors_fit(self) -> "Settings":

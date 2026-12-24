@@ -94,6 +94,7 @@ sequenceDiagram
 | **T5** Tests | Behaviour tests per tool, framework tests, citation checks, schema snapshots | `tests/test_tools.py`, `tests/snapshots/tools/` |
 | **A2** Evidence workers | Four workers with scoped read-only tools and budgets; a custom graph and the prebuilt agent ([ADR 0001](adr/0001-worker-graphs.md)) | `agents/workers.py`, `custom.py`, `prebuilt.py`, `report.py` |
 | **A3** Supervisor | Deterministic collection, parallel workers with `Send`, validated follow-ups, global budget, partial-evidence policy ([ADR 0002](adr/0002-supervisor-orchestration.md)) | `agents/supervisor.py`, `followups.py`, `policy.py`, `budget.py`, `run.py` |
+| **M1** MCP servers | `devops-evidence` (read tools, knowledge resources, `release_notes` prompt) and `itsm` (write tools) over streamable HTTP, bearer auth, structured output (D94–D99) | `mcp_servers/`, `tests/test_mcp_servers.py` |
 
 The whole repo has about 225 automated tests (54 for the tool layer), all running without network access or a
 real LLM.
@@ -1176,7 +1177,7 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 | Content attributes are a list of known keys (`is_content_key`): a new content attribute from a library would be exported as is | OpenInference's content keys are covered and tested | G1: also check unknown string attributes over a size threshold |
 | Locally, Phoenix's admin secret is the exporter's API key | Local only; the variable is documented | Deployments create a system API key in Phoenix (least privilege) |
 | Every run is traced (no sampling), and a batch still queued when the process is killed is lost | Low volume; the CLI flushes on exit (`Tracing.shutdown`) | S1/O4: a sampler for online runs, and a flush on the service's shutdown |
-| Tools are LangChain objects only | Enough for the LangGraph agents | M stories: the same tool functions served over MCP |
+| ~~Tools are LangChain objects only~~ | | **Done in M1**: the same tools served over MCP (D94); M2 lets the agents use them |
 | Evidence is fetched twice (collector and workers) | A reproducible record is worth the reads (ADR 0002) | O3: a per-run HTTP cache, if rate limits bite |
 | ~~A thread per run~~ | | **Done in P1**: a thread per release attempt, `plan_run` decides start, resume or done (D45) |
 | A run stopped by the global budget loses that worker's partial work | The gap says so, and coverage becomes `partial` | Pass the budget into the worker loop so it can answer with what it has |
@@ -1236,6 +1237,15 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 | The online reference window is chosen by hand and gets old | A drift alert names the criterion and both numbers; a person decides whether to move the reference | Re-pick the reference after each judge calibration, or keep a reference per quarter |
 | Production runs are judged only when tracing was on for the score to land on a trace | The window file keeps every score anyway; the drift check reads the file | Write scores to our own table too, if tracing is off in production |
 | `runs.finished_at` has no index | A day's runs are a few hundred rows | An index on `(status, finished_at)` when the table grows |
+| MCP tokens are static, issued by our own CLI; locally the 401 challenge names the server itself as the token issuer | Internal service-to-service; tokens are stored as hashes, expire (90 days by default) and are scoped per server (D98) | Production: a JWT verifier against Entra ID (signature, issuer, audience, expiry) behind the same `TokenVerifier` seam, with `mcp.issuer_url` set and `validate_token_resource` on |
+| `structuredContent` isn't budgeted or spotlighted (it is sanitized) | It is for code, and it must match `outputSchema`; the model's channel is `content` (D96) | If a host feeds `structuredContent` to its model, give that host its own budgeted view |
+| `itsm` serves one tool (`jira_add_comment`) | High-impact writes stay workflow steps (D21, D95); a ServiceNow work note needs the journal (`sys_journal_field`) the mocks don't have | Add `servicenow_add_work_note` with journal support in the mocks, deduplicated like the Jira footer |
+| The audit trail doesn't record which MCP client made a write | Every write still passes the action gate and is audited; the client id is in the idempotency key (`mcp:<client>:<key>`) | Put `caller_id()` in the audit context next to the correlation id |
+| No per-client rate limit on the MCP servers | Clients are our own services; the vendors' limits still apply through T1 | A rate limit per `client_id` (middleware) before the servers face more clients |
+| The servers keep MCP sessions in memory (the SDK's stateful default) | One process per server | Stateless mode (`stateless_http=True`) or sticky sessions before running more than one replica |
+| The bridge uses the SDK's `Tool.from_function` and replaces `fn_metadata.arg_model` | Documented as read live, and the contract tests pin the behaviour (unknown arguments refused) | Re-run the M1 tests on every `mcp` upgrade; replace it if the SDK gains a strict-arguments option |
+| `langchain-mcp-adapters` hasn't been checked for sending `_meta` on a tool call | M2's job; the key in `_meta` is the safe default (D97) | M2: send `_meta` per call, or wrap the adapter's tools to add it |
+| "MCP Inspector lists the tools" is checked by hand | The contract tests list the same three things over the same HTTP endpoint | Run the Inspector once per release of the servers (command in `mcp_servers/__main__.py`) |
 
 ## 6. Glossary
 
@@ -1250,6 +1260,10 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 - **Append-only migration:** a schema migration that must never change once it has run in production.
 - **Schema snapshot:** a saved copy of what the model sees of a tool, compared in tests.
 - **`InjectedToolArg`:** a LangChain tool argument filled in by the system, hidden from the model's schema.
+- **MCP (Model Context Protocol):** an open protocol for serving tools, resources and prompts to any LLM host (JSON-RPC over stdio or streamable HTTP).
+- **Tool annotations:** `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`: hints for the host, never a security control.
+- **Structured output:** a tool result's `structuredContent`, checked against the tool's `outputSchema`.
+- **Protected Resource Metadata (RFC 9728):** the document a 401 points to, naming the authorization server and scopes.
 
 ### D88. Each criterion goes to the cheapest judge that passed calibration on it (O3)
 
@@ -1346,3 +1360,100 @@ apart. Too few samples is an alert, because a broken sampler looks exactly like 
 **Trade-offs.** The reference window is chosen by hand (a week after calibration, say) and gets old as releases
 change. This catches drift against that reference, not slow decay inside it. A rolling reference would follow slow
 decay down without ever alerting.
+
+### D94. MCP is a transport: the servers serve the T5 tools themselves (M1)
+
+**What.** `mcp_servers/bridge.py` turns each T5 `StructuredTool` into an MCP tool. An MCP call runs the same LangChain
+tool the agents call, so argument checks, sanitizing (G1), the action gate (G2), budgets and error mapping are written
+once. The input schema comes from the tool's argument model, constraints and descriptions included. The SDK would drop
+unknown arguments silently, so the bridge makes its argument model strict again (`additionalProperties: false`).
+The contract test calls every tool through an MCP client session and asserts the text equals the direct call's,
+byte for byte.
+
+**Why.** M2's acceptance is "the same decisions with `direct` and `mcp`". Two implementations of a tool would drift,
+and the drift would look like a model problem. Keeping one implementation makes MCP a choice of transport.
+
+**Trade-offs.** The bridge uses the SDK's `Tool.from_function` and replaces the argument model after the fact. That's
+documented as supported ("read live"), but it is closer to the SDK's internals than a decorator. The `mcp` 2.x SDK
+renamed `FastMCP` to `MCPServer` and added protocol 2026-07-28 (stateless, `server/discover`) next to the initialize
+handshake; the server speaks both, and a test checks an older client gets the same result.
+
+### D95. Two servers split by access, each with its own scope; MCP doesn't widen the write surface (M1)
+
+**What.** `devops-evidence` serves every read tool, needs scope `evidence:read`, and also serves the knowledge
+resources and the release-notes prompt. `itsm` serves every write tool, needs `itsm:write`, and serves the change
+policy. Both take their tools from `Toolbox.tools(access=...)`. Today `itsm` has one tool: `jira_add_comment`.
+
+**Why.** Least privilege, as in D21, at the network edge. A host that only needs evidence gets a token that can't
+write. A token with `evidence:read` gets 403 on `itsm` before any tool runs. Change requests, approvals and slot swaps
+are still workflow steps, not tools. Serving tools to more hosts must not hand a model writes the copilot itself
+keeps away from models.
+
+**Trade-offs.** A one-tool `itsm` server looks thin. The honest next write is a ServiceNow work note, which needs the
+journal table in the mocks (limitation row).
+
+### D96. Two channels in every result: `content` for the model, `structuredContent` for code (M1)
+
+**What.** A successful result has `content`, the same budgeted and spotlighted text a LangGraph agent's model reads.
+It also has `structuredContent`, `{data: <the whole sanitized view>, evidence: [{id, url}], truncated}`, which the SDK
+checks against the tool's `outputSchema` on the server. A failure the model can act on (404, rate limit, unexpected
+shape) is a result with `isError: true` and the error JSON as content, with no structured content. A bug is masked by the
+SDK as "Error executing tool X".
+
+**Why.** It's T5's content/artifact split (D17) in MCP's terms. The view is structured data *before* the budget cut,
+because a truncated view (`{"omitted": n}` in a list) would not match its own schema. MCP separates errors the model
+should see (`isError` results) from protocol errors (JSON-RPC errors) for the same reason as D19: the model can
+retry, narrow the request or report a gap.
+
+**Trade-offs.** `structuredContent` can be larger than the budget and isn't wrapped in `<untrusted>`. It is still
+redacted and injection-checked. A host that gives it to its model loses the budget and the spotlight (limitation row).
+The full domain objects in the artifact (`Issue`, `Commit`) don't cross the wire. M2 rebuilds the evidence index from
+`evidence`.
+
+### D97. The idempotency key travels in `_meta`, scoped to the calling client (M1)
+
+**What.** Write tools take the key from `_meta["release-copilot/idempotency-key"]`, not from the arguments. It is not in
+`inputSchema`, and passing `idempotency_key` as an argument is refused as an unknown argument. A write without
+the key gets `MissingIdempotencyKey`. The server runs the write with `mcp:<client_id>:<key>`.
+`_meta["release-copilot/correlation-id"]` becomes the outbound `X-Correlation-ID`.
+
+**Why.** D22 keeps the key away from the model because a model-chosen key can be reused, and then a different comment
+is silently skipped as "already posted". MCP has no injected arguments: whatever is in `inputSchema`, the model sees.
+`_meta` is request metadata the host sets, the MCP form of an HTTP `Idempotency-Key` header. Prefixing the client id
+stops one client's key from making another client's write look done (Stripe scopes keys per account the same way).
+
+**Trade-offs.** Generic hosts (an IDE, the Inspector) usually can't set `_meta`, so they can't call `itsm` tools.
+That's acceptable for writes. M2 must check that `langchain-mcp-adapters` can send it.
+
+### D98. Bearer tokens: the SDK is the OAuth resource server, we only say who a token is (M1)
+
+**What.** Each server is an OAuth 2.1 resource server, the role MCP's authorization spec gives an HTTP server. A missing
+or bad token gets 401 with a `WWW-Authenticate` challenge pointing at Protected Resource Metadata (RFC 9728). A token
+without the server's scope gets 403 `insufficient_scope`. The SDK does all of that. `StaticTokenVerifier.verify_token`
+answers who a token is. Tokens come from `python -m release_copilot.mcp_servers token new`: 256 random bits with
+an `rcmcp_` prefix that secret scanners can match. They are shown once. Settings keep only their SHA-256 and compare
+in constant time, with an expiry (90 days by default) and scopes per client.
+
+**Why.** Storing hashes means a leaked `.env` or config map gives no usable token. SHA-256 is enough because the token
+is high-entropy (bcrypt and argon2 are for passwords people choose). Constant-time comparison closes the timing side
+channel. The verifier is the one seam to replace for production JWTs (Entra ID), and nothing else changes.
+
+**Trade-offs.** Locally the challenge names the server itself as the issuer: true for our CLI, but no OAuth flow
+stands behind it. Rotation is by hand: issue a new token, add its entry, remove the old one.
+
+### D99. Resources are documents the user attaches; the prompt is a template the user picks (M1)
+
+**What.** `knowledge://release-template` and `knowledge://change-policy` serve the P3 knowledge files as `text/markdown`,
+read from `mcp.knowledge_dir` on each request. A missing file is an error that names the resource, not the path.
+`release_notes(service, version, previous_version)` returns two user messages: the writer's rules, rewritten for a host
+that gathers the evidence with the server's tools, and the release template as an embedded resource. Its arguments
+have the same patterns as the tools'.
+
+**Why.** MCP's three primitives have different controllers. The **model** calls tools, the **application/user**
+attaches resources, and the **user** picks prompts (a slash command in most hosts). The template and the policy are
+context a person decides to give, not actions. Embedding the template in the prompt means the host doesn't have to
+fetch it separately.
+
+**Trade-offs.** The prompt has its own copy of the citation rules (`WRITER_PROMPT` talks about a brief and a
+`DocumentDraft` tool that an MCP host doesn't have). Two copies can drift. A snapshot test of both would catch it,
+if they change often.

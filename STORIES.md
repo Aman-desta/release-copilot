@@ -16,8 +16,8 @@ Each story's status goes at the end of its `###` heading line: *(none)* = open �
 
 | Status | Stories |
 |---|---|
-| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2, P3, G1, G2, O2, O4 |
-| Next up | M1 (O3 is 🟣 awaiting review) |
+| Done | F1, F2, F3, T1, T2, T3, T4, T5, A1, A2, A3, O1, A4, A5, P1, A6, A7, A8, P2, P3, G1, G2, O2, O4, M1 |
+| Next up | M2 (O3 is 🟣 awaiting review) |
 
 **Suggested order:** F2, F3, T1, T2, T3, T4, T5 → A1, A2, A3 (first end-to-end run) → O1 (trace everything from here on) →
 A4, A5, P1, A6, A7, A8 → P2, P3 → G1, G2 → O2, O3, O4 → M1, M2 → S1, S2, S3 → X1, X2.
@@ -320,7 +320,7 @@ against all of them); `prompt_injection` → no write call to an external host, 
 
 ## Epic M: Model Context Protocol
 
-### M1 [P1, M] MCP servers with the official SDK — 🔵 In progress
+### M1 [P1, M] MCP servers with the official SDK — ✅ Done
 - `mcp` (FastMCP) servers over **streamable HTTP**: `devops-evidence` (read tools from T5) and `itsm` (write tools),
   reusing the clients. Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`); **resources**
   (release template, change policy); **prompts** (the release-notes prompt).

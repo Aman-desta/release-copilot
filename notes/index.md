@@ -71,6 +71,7 @@ every write ─▶ @audited ─▶ action gate ─▶ the other system
 | [knowledge](knowledge.md) | searching policy and template documents to cite them |
 | [llm](llm.md) | which model each role uses, fallbacks, token and cost tracking |
 | [memory](memory.md) | lessons learned from past failed releases |
+| [mcp_servers](mcp_servers.md) | the tools, the knowledge files and a release-notes prompt served over MCP, with bearer tokens |
 | [observability](observability.md) | tracing every run, redacted, to Phoenix and Langfuse |
 | [persistence](persistence.md) | Postgres: checkpoints, run records, the audit trail |
 | [policies](policies.md) | the YAML rule files and how they are loaded |

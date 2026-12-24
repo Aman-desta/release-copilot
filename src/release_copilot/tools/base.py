@@ -15,7 +15,9 @@ Every tool built with ``make_tool``:
   redacted and checked for prompt injection before anything leaves the tool; withheld fields are listed on the
   artifact. Error messages (which can quote vendor text) are redacted too. Every content string is then
   **spotlighted**: wrapped in an ``<untrusted source="tool name">`` block the worker prompt declares to be data;
-- carries metadata: ``access`` (``read`` | ``write``) and ``domain`` (``jira``, ``github``, ...). Write tools must
+- carries metadata: ``access`` (``read`` | ``write``), ``domain`` (``jira``, ``github``, ...), the ``view`` class
+  (M1 serves it as the MCP ``outputSchema``) and, for writes, ``destructive`` (whether the write can change or remove
+  what is already there, not only add; M1's ``destructiveHint``). Write tools must
   take an ``idempotency_key`` argument marked ``InjectedToolArg``; ``make_tool`` refuses to build one that doesn't.
   The model never sees or chooses the key: the graph injects it (``idempotency_key()``), derived from the run and the
   tool call's id, so a replayed tool call (a retry, or a resume from a checkpoint) reuses the same key (D22).
@@ -82,6 +84,9 @@ class ToolArtifact:
     tokens: int = 0
     truncated: bool = False
     withheld: list[Withheld] = field(default_factory=list)  # G1: fields kept from the model as suspected injections
+    # M1: the sanitized view as JSON, *before* the budget cut: MCP's structured output, validated against the view's
+    # schema (a truncated copy wouldn't match it). None when the call failed.
+    view: dict[str, Any] | None = None
 
 
 def count_tokens(text: str) -> int:
@@ -213,12 +218,21 @@ def make_tool(
     domain: str,
     budget: int = DEFAULT_BUDGET,
     sanitizer: Sanitizer | None = None,
+    view: type[View] | None = None,
+    destructive: bool | None = None,
 ) -> BaseTool:
-    """Wrap ``fn(args) -> ToolPayload`` as a LangChain tool (see the module docstring for the behaviour)."""
+    """Wrap ``fn(args) -> ToolPayload`` as a LangChain tool (see the module docstring for the behaviour).
+
+    ``view`` is the class ``fn`` returns as ``payload.view``; MCP (M1) needs it to publish an output schema.
+    ``destructive`` is for write tools only; left out, a write counts as destructive (MCP's own safe default).
+    """
     if access == "write" and IDEMPOTENCY_ARG not in args_schema.model_fields:
         raise ValueError(f"write tool {name!r} must take an idempotency_key argument")
+    if access == "read" and destructive is not None:
+        raise ValueError(f"read tool {name!r} can't be destructive")
 
     redact = sanitizer.redact if sanitizer is not None else (lambda text: text)
+    view_class = view  # `view` is reused below for the instance
 
     def failed(err: dict[str, Any]) -> tuple[str, ToolArtifact]:
         content = spotlight(_dump({"ok": False, "error": err}), source=name)
@@ -235,12 +249,15 @@ def make_tool(
             log.warning("tool %s: unexpected response shape (%s: %s)", name, type(exc).__name__, redact(str(exc)))
             return failed(_error("UnexpectedResponse", f"{domain} returned data in an unexpected format; this source is unavailable for now"))
 
+        if view_class is not None and not isinstance(payload.view, view_class):  # a bug, not a vendor problem: raise
+            raise TypeError(f"tool {name!r} returned a {type(payload.view).__name__}, declared {view_class.__name__}")
         view, objects, withheld = payload.view, payload.objects, ()
         if sanitizer is not None:
             view, view_withheld = await sanitizer.sanitize(view)
             objects, object_withheld = await sanitizer.sanitize(list(objects))
             withheld = tuple({(w.subject, w.field): w for w in (*object_withheld, *view_withheld)}.values())
         data = view.model_dump(mode="json", exclude_none=True, exclude_defaults=False)
+        full = view.model_dump(mode="json", exclude_none=True, exclude_defaults=False)  # fit_to_budget edits `data` in place
         data, truncated = fit_to_budget(data, budget - _ENVELOPE_TOKENS)
         envelope: dict[str, Any] = {"ok": True, "data": data}
         if truncated:
@@ -248,7 +265,7 @@ def make_tool(
         content = spotlight(_dump(envelope), source=name)
         artifact = ToolArtifact(
             tool=name, ok=True, evidence=payload.evidence, objects=objects, tokens=count_tokens(content), truncated=truncated,
-            withheld=list(withheld),
+            withheld=list(withheld), view=full,
         )
         return content, artifact
 
@@ -259,7 +276,10 @@ def make_tool(
         args_schema=args_schema,
         response_format="content_and_artifact",
         handle_validation_error=_validation_message,
-        metadata={"access": access, "domain": domain, "budget": budget},
+        metadata={
+            "access": access, "domain": domain, "budget": budget, "view": view,
+            "destructive": (True if destructive is None else destructive) if access == "write" else None,
+        },
         tags=[f"access:{access}", f"domain:{domain}"],
     )
     if access == "write" and IDEMPOTENCY_ARG in tool.tool_call_schema.model_fields:

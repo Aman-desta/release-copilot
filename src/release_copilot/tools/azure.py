@@ -100,7 +100,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
     return [
         make_tool(
             lambda a: _slots(box, a),
-            name="azure_slots",
+            name="azure_slots", view=SlotsView,
             description=(
                 "Show which release runs in each App Service slot (production, staging), with the active deployment "
                 "and recent deployment history. Use it to know what a swap would change and what a rollback restores."
@@ -109,7 +109,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
         ),
         make_tool(
             lambda a: _health(box, a),
-            name="azure_health",
+            name="azure_health", view=HealthView,
             description=(
                 "Read a slot's live health from Azure Monitor: 5xx error rate (latest interval and whole window), "
                 "request volume and response time. Staging has little traffic, so its numbers are weak signals."

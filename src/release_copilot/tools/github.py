@@ -301,7 +301,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
     return [
         make_tool(
             lambda a: _compare(box, a),
-            name="github_compare",
+            name="github_compare", view=CompareView,
             description=(
                 "List what changed between two refs (previous release tag -> release branch): every commit with "
                 "the Jira keys it references, plus changed files categorized by release risk."
@@ -310,7 +310,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
         ),
         make_tool(
             lambda a: _commit_pulls(box, a),
-            name="github_commit_pull_requests",
+            name="github_commit_pull_requests", view=CommitPullsView,
             description=(
                 "Find the pull requests that contain a commit and who approved them. Use it to check that every change "
                 "was reviewed; an empty result means the commit was pushed without a pull request."
@@ -319,13 +319,13 @@ def build(box: "Toolbox") -> list[BaseTool]:
         ),
         make_tool(
             lambda a: _checks(box, a),
-            name="github_check_runs",
+            name="github_check_runs", view=ChecksView,
             description="Read the CI check results (build, tests, CodeQL...) for a branch, tag or sha.",
             args_schema=ChecksArgs, access="read", domain="github", sanitizer=box.sanitizer,
         ),
         make_tool(
             lambda a: _alerts(box, a),
-            name="github_security_alerts",
+            name="github_security_alerts", view=AlertsView,
             description=(
                 "List open security alerts: vulnerable dependencies (Dependabot, with CVE and fixed version) and "
                 "code-scanning findings (CodeQL) on a branch, worst severity first."

@@ -35,6 +35,7 @@ dependencies = [
     "presidio-analyzer>=2.2.362",
     "en-core-web-sm",
     "langchain-anthropic>=1.9.2",
+    "mcp>=2.4.1",
 ]
 
 [tool.setuptools.packages.find]

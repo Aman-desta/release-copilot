@@ -237,6 +237,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
         make_tool(
             lambda a: _release_issues(box, a),
             name="jira_release_issues",
+            view=ReleaseIssuesView,
             description=(
                 "List every issue in a Jira fix version for release review. Shows summary, completion status, "
                 "type, priority, assignee, labels and components; descriptions and comments are omitted."
@@ -250,6 +251,7 @@ def build(box: "Toolbox") -> list[BaseTool]:
         make_tool(
             lambda a: _get_issue(box, a),
             name="jira_get_issue",
+            view=IssueView,
             description="Read one Jira issue in full, including its description and comments as Markdown.",
             args_schema=IssueKeyArgs,
             access="read",
@@ -260,6 +262,8 @@ def build(box: "Toolbox") -> list[BaseTool]:
         make_tool(
             lambda a: _add_comment(box, a),
             name="jira_add_comment",
+            view=AddedCommentView,
+            destructive=False,  # adds a comment; never edits or deletes one
             description=(
                 "Add a Markdown comment to a Jira issue with a short visible audit reference. "
                 "Safe to retry: repeating the same call does not add a second comment."
