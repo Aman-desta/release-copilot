@@ -68,7 +68,7 @@ class Judgement(_Frozen):
     attempts: int = 1  # 0: nothing to judge, so the judge wasn't asked
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def verdict_problems(verdict: Verdict, criterion: Criterion, document: WrittenDocument) -> tuple[str, ...]:

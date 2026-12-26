@@ -9,7 +9,7 @@ bridge adds is the MCP surface:
 - **outputSchema** is ``{data: <the tool's View>, evidence: [{id, url}], truncated}`` (``ToolOutput``). The SDK
   checks every successful result against it on the server, before it is sent.
 - **annotations** come from the tool's metadata (``annotations_for``): hints for the host, not security.
-- **the result** has two channels, like T5's content and artifact (``to_call_result``, YOUR PART): ``content`` is
+- **the result** has two channels, like T5's content and artifact (``to_call_result``, ): ``content`` is
   the budgeted, spotlighted text the model reads; ``structuredContent`` is the full sanitized view for code.
   A failure the model can act on (a 404, rate limiting) is a *result* with ``isError: true``, not a protocol error.
 
@@ -22,6 +22,10 @@ clients can't collide on the same key.
 
 An optional ``_meta["release-copilot/correlation-id"]`` becomes the correlation id of every outbound call (T1's
 ``X-Correlation-ID``), so an MCP call can be followed into the mocks' and vendors' logs.
+
+``_meta["release-copilot/mock-scenario"]`` (M2) is the eval's mock scenario (``X-Mock-Scenario``), so the O2 harness
+can run against these servers too. It is honoured only when the server was built with ``allow_scenario`` (never in
+production, like ``agents.run``); otherwise it is ignored.
 """
 
 import inspect
@@ -40,11 +44,12 @@ from mcp.server.mcpserver.utilities.func_metadata import (
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, create_model
 
-from release_copilot.integrations.context import correlation
+from release_copilot.integrations.context import correlation, mock_scenario
 from release_copilot.tools.base import IDEMPOTENCY_ARG, ToolArtifact, View, tool_error
 
 IDEMPOTENCY_META = "release-copilot/idempotency-key"
 CORRELATION_META = "release-copilot/correlation-id"
+SCENARIO_META = "release-copilot/mock-scenario"
 IN_PROCESS_CLIENT = "in-process"  # the client id when there is no HTTP request (tests, an in-process Client)
 
 
@@ -156,8 +161,14 @@ def _strict(arg_model: type[ArgModelBase]) -> type[ArgModelBase]:
     return Strict
 
 
-def mcp_tool(tool: BaseTool) -> Tool:
-    """Serve one T5 tool over MCP (see the module docstring). Refuses a tool built without ``view=``."""
+def _text_meta(meta: Mapping[str, Any] | None, key: str) -> str | None:
+    value = (meta or {}).get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def mcp_tool(tool: BaseTool, *, allow_scenario: bool = False) -> Tool:
+    """Serve one T5 tool over MCP (see the module docstring). Refuses a tool built without ``view=``.
+    ``allow_scenario``: honour ``_meta[SCENARIO_META]`` (evals against the mocks; never in production)."""
     meta = tool.metadata or {}
     view = meta.get("view")
     if not (isinstance(view, type) and issubclass(view, View)):
@@ -176,8 +187,8 @@ def mcp_tool(tool: BaseTool) -> Tool:
                 text = tool_error("MissingIdempotencyKey", f"send _meta[{IDEMPOTENCY_META!r}]: the same key for a retry of the same write")
                 return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
             arguments = {**arguments, IDEMPOTENCY_ARG: key}
-        correlation_id = (request_meta or {}).get(CORRELATION_META)
-        with correlation(correlation_id if isinstance(correlation_id, str) and correlation_id else None) as cid:
+        scenario = _text_meta(request_meta, SCENARIO_META) if allow_scenario else None
+        with correlation(_text_meta(request_meta, CORRELATION_META)) as cid, mock_scenario(scenario):
             message = await tool.ainvoke({"type": "tool_call", "name": tool.name, "args": arguments, "id": f"mcp:{cid}"})
         return to_call_result(message)
 

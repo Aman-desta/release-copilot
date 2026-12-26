@@ -129,7 +129,7 @@ def _add_release_notes_prompt(server: MCPServer, settings: Settings) -> None:
 def build_server(name: ServerName, box: Toolbox, settings: Settings, *, verifier: TokenVerifier | None = None) -> MCPServer:
     """One MCP server over ``box``'s tools, with bearer auth for ``settings.mcp.clients`` (``verifier`` replaces it in tests)."""
     access = "read" if name == "devops-evidence" else "write"
-    tools = [mcp_tool(t) for t in box.tools(access=(access,))]
+    tools = [mcp_tool(t, allow_scenario=settings.env != "prod") for t in box.tools(access=(access,))]
     url = resource_url(name, settings)
     issuer = str(settings.mcp.issuer_url) if settings.mcp.issuer_url else url.removesuffix("/mcp")
     server = MCPServer(

@@ -4,7 +4,7 @@ MCP's authorization spec makes an HTTP MCP server an **OAuth 2.1 resource server
 ``Authorization: Bearer <token>``; a missing or bad token gets ``401`` with a ``WWW-Authenticate`` challenge that
 points at the server's **Protected Resource Metadata** (RFC 9728, ``/.well-known/oauth-protected-resource/mcp``);
 a valid token without the server's scope gets ``403 insufficient_scope``. The SDK does all of that. It asks us one
-question: *who is this token?* That's ``TokenVerifier.verify_token`` (YOUR PART).
+question: *who is this token?* That's ``TokenVerifier.verify_token`` ().
 
 Here the tokens are static (issued by ``python -m release_copilot.mcp_servers token new``), which is what internal
 service-to-service MCP usually starts with. In production the verifier is the seam to swap: a JWT verifier against

@@ -12,9 +12,9 @@ Every write-capable client gets the Toolbox's ``ActionGate`` (G2): each of its w
 action policy first, whoever calls it (``integrations/audit.py``, ``guard/actions.py``).
 """
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 from langchain_core.tools import BaseTool
@@ -33,6 +33,15 @@ from release_copilot.integrations.sonar import SonarClient
 from release_copilot.tools.base import Access
 
 DOMAINS = ("jira", "github", "sonar", "azure", "servicenow")
+
+
+class ToolSource(Protocol):
+    """Where agents get their tools: the ``Toolbox`` (in process) or ``McpTools`` (the same tools over MCP, M2).
+
+    Both filter the same way, so per-agent tool filtering (a worker gets exactly its spec's read tools) is one rule
+    whatever the transport."""
+
+    def tools(self, *, domains: Collection[str] | None = None, access: Collection[Access] = ("read",)) -> list[BaseTool]: ...
 
 
 @dataclass
@@ -102,13 +111,15 @@ class Toolbox:
 
     def tools(self, *, domains: Collection[str] | None = None, access: Collection[Access] = ("read",)) -> list[BaseTool]:
         """Tools filtered by domain and access. Read-only unless ``access`` explicitly includes ``"write"``."""
-        unknown = set(domains or ()) - set(DOMAINS)
-        if unknown:
-            raise ValueError(f"unknown tool domains: {sorted(unknown)}")
-        return [
-            t for t in self.all_tools()
-            if _meta(t, "access") in access and (domains is None or _meta(t, "domain") in domains)
-        ]
+        return filter_tools(self.all_tools(), domains=domains, access=access)
+
+
+def filter_tools(tools: Iterable[BaseTool], *, domains: Collection[str] | None, access: Collection[Access]) -> list[BaseTool]:
+    """``tools`` whose metadata has an ``access`` in ``access`` and (unless None) a ``domain`` in ``domains``."""
+    unknown = set(domains or ()) - set(DOMAINS)
+    if unknown:
+        raise ValueError(f"unknown tool domains: {sorted(unknown)}")
+    return [t for t in tools if _meta(t, "access") in access and (domains is None or _meta(t, "domain") in domains)]
 
 
 def integration_hosts(settings: Settings) -> tuple[str, ...]:

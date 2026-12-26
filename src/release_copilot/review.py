@@ -38,6 +38,7 @@ from release_copilot.evidence.model import ReleaseIdentity
 from release_copilot.guard.injection import injection_classifier
 from release_copilot.guard.sanitizer import Sanitizer
 from release_copilot.llm import get_embeddings
+from release_copilot.mcp_client import open_tools
 from release_copilot.observability.tracing import configure_tracing
 from release_copilot.persistence.durable import run_release, wake_release
 from release_copilot.persistence.history import checkpoints, replay
@@ -99,9 +100,10 @@ async def main() -> None:
                 return
             run_id = result.assessment.run.run_id
         else:
-            async with Toolbox.from_settings(settings, classifier=injection_classifier(settings.guard)) as box:
+            async with Toolbox.from_settings(settings, classifier=injection_classifier(settings.guard)) as box, open_tools(settings, box) as tools:
                 store = PostgresDocumentStore(settings.database_conninfo(), settings.db_schema) if args.document else None
-                result = await run_supervisor(build_supervisor(box, documents=store, change_policy=load_policy(), change_requests=args.change), identity, run_id=run_id, scenario=args.scenario)
+                graph = build_supervisor(box, documents=store, change_policy=load_policy(), change_requests=args.change, tools=tools)
+                result = await run_supervisor(graph, identity, run_id=run_id, scenario=args.scenario)
     finally:
         if tracing is not None:
             tracing.shutdown()  # flushes the last spans before the process exits
@@ -170,9 +172,13 @@ async def _durable(args: argparse.Namespace, settings: Settings, identity: Relea
     """P1: the run goes through ``run_release`` (or ``replay``) on Postgres. None when nothing ran."""
     embeddings = get_embeddings() if args.memory or args.knowledge else None
     classifier = injection_classifier(settings.guard)
-    async with open_persistence(settings, embeddings=embeddings) as p, Toolbox.from_settings(settings, classifier=classifier) as box:
+    async with (
+        open_persistence(settings, embeddings=embeddings) as p,
+        Toolbox.from_settings(settings, classifier=classifier) as box,
+        open_tools(settings, box) as tools,
+    ):
         graph = build_supervisor(
-            box, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy(),
+            box, tools=tools, checkpointer=p.checkpointer, documents=p.documents if args.document else None, change_policy=load_policy(),
             change_requests=args.change, approvals=args.approvals, deployments=args.deploy,
             memory=p.store if args.memory else None, knowledge=p.knowledge if args.knowledge else None,
         )

@@ -41,7 +41,7 @@ class Agreement(BaseModel):
         return self.kappa is not None and self.kappa >= ENOUGH_AGREEMENT
 
 
-# ------------------------------------------------------------------------------------------- YOUR PART
+# ------------------------------------------------------------------------------------------- 
 
 
 def weighted_kappa(human: Sequence[int], judge: Sequence[int]) -> float | None:

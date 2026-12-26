@@ -1,6 +1,6 @@
 """The CI regression gate (O4). No real LLM: reports are built by hand, or by the harness with scripted models.
 
-YOUR PART's contract is the ``gate`` tests (``evaluate_gate``). The story's acceptance test is
+'s contract is the ``gate`` tests (``evaluate_gate``). The story's acceptance test is
 ``test_acceptance_a_pr_that_breaks_citation_formatting_fails_the_gate``.
 """
 
@@ -71,7 +71,7 @@ def one(result, metric: str):
     return next(c for c in result.checks if c.metric == metric)
 
 
-# ------------------------------------------------------------------------------------- gate: YOUR PART
+# ------------------------------------------------------------------------------------- gate: 
 
 
 def test_gate_a_report_that_meets_every_bar_passes():

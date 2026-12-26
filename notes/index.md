@@ -3,7 +3,7 @@
 Short, code-oriented guides to the main folders under `src/release_copilot/`. Each note explains one part in plain
 words: what it is for, how it works step by step, what happens when something goes wrong, and why it was built
 that way. These notes are the map of how a run executes; for the reasons behind each decision, read the design
-docs (decisions D1–D87) and the ADRs in [`docs/adr`](../docs/adr).
+docs (decisions D1–D106) and the ADRs in [`docs/adr`](../docs/adr).
 
 ## What the copilot does, in one paragraph
 
@@ -71,7 +71,7 @@ every write ─▶ @audited ─▶ action gate ─▶ the other system
 | [knowledge](knowledge.md) | searching policy and template documents to cite them |
 | [llm](llm.md) | which model each role uses, fallbacks, token and cost tracking |
 | [memory](memory.md) | lessons learned from past failed releases |
-| [mcp_servers](mcp_servers.md) | the tools, the knowledge files and a release-notes prompt served over MCP, with bearer tokens |
+| [mcp_servers](mcp_servers.md) | the tools, the knowledge files and a release-notes prompt served over MCP, with bearer tokens; and the agents as MCP clients (M2) |
 | [observability](observability.md) | tracing every run, redacted, to Phoenix and Langfuse |
 | [persistence](persistence.md) | Postgres: checkpoints, run records, the audit trail |
 | [policies](policies.md) | the YAML rule files and how they are loaded |

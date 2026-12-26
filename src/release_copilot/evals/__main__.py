@@ -124,6 +124,7 @@ def _args(argv: list[str] | None = None) -> argparse.Namespace:
     run.add_argument("--role", action="append", default=[], metavar="ROLE=MODEL", help="one role's model; wins over --model")
     run.add_argument("--pii", nargs="+", choices=("regex", "presidio"), help="the PII detectors")
     run.add_argument("--classifier", choices=("llm", "off"), help="the prompt-injection classifier")
+    run.add_argument("--tools", choices=("direct", "mcp"), help="how the workers reach their tools (M2); mcp: in-process servers")
     run.add_argument("--parallel", type=int, default=3, help="scenarios at a time")
     run.add_argument("--mocks", default="http://localhost:9100", help="where the mocks run")
     run.add_argument("--out", type=Path, help="default: data/evals/<name>.json")
@@ -188,7 +189,8 @@ def _progress(o: RunObservation) -> None:
 
 async def _run(args: argparse.Namespace) -> None:
     dataset = load_dataset()
-    settings = configured(get_settings(), model=args.model, roles=args.roles, pii=tuple(args.pii) if args.pii else None, classifier=args.classifier)
+    settings = configured(get_settings(), model=args.model, roles=args.roles, pii=tuple(args.pii) if args.pii else None, classifier=args.classifier,
+                          tools=args.tools)
     check_targets(settings, args.mocks)
     config, out = describe(settings, args.name), args.out or OUT / f"{args.name}.json"
     experiment_id = uuid.uuid4().hex[:16]

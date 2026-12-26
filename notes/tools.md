@@ -62,7 +62,8 @@ who calls it (see [guard](guard.md)).
 
 - Wraps [`integrations`](integrations.md) and uses [`guard`](guard.md).
 - The [`agents`](agents.md) workers receive tools selected by domain and access.
-- The [MCP servers](mcp_servers.md) serve the same tools to other hosts (M1).
+- The [MCP servers](mcp_servers.md) serve the same tools to other hosts (M1), and to our own workers when
+  `mcp.tools_transport=mcp` (M2): `Toolbox` and `McpTools` are both a `ToolSource`, filtered by one `filter_tools`.
 - High-impact graph steps can call deterministic workflows directly rather than handing those decisions to a model.
 
 ## Key files

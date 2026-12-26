@@ -257,6 +257,10 @@ class McpSettings(_Section):
     With no clients, every request is refused (401). ``evidence_url`` / ``itsm_url`` are the URLs clients use (the
     OAuth resource ids in the 401 challenge); unset, ``http://{host}:{port}/mcp``. ``issuer_url`` names who issues
     tokens; unset, the server itself (static tokens from the ``token new`` command).
+
+    The client side (story M2): ``tools_transport`` picks how the agents reach their tools. ``direct`` calls the T5
+    tools in process; ``mcp`` calls the same tools on these servers (``evidence_url`` / ``itsm_url``), presenting
+    ``client_token`` (a token issued by ``token new``, with the scopes of the servers it calls).
     """
 
     host: str = "127.0.0.1"
@@ -267,6 +271,9 @@ class McpSettings(_Section):
     issuer_url: AnyHttpUrl | None = None
     clients: tuple[McpClient, ...] = ()
     knowledge_dir: str = "knowledge"  # the release template and change policy served as resources (relative: cwd)
+    tools_transport: Literal["direct", "mcp"] = "direct"
+    client_token: SecretStr | None = None
+    timeout_seconds: float = Field(default=30.0, gt=0, le=300)  # one tool call over MCP, end to end
 
     @model_validator(mode="after")
     def _unique_clients(self) -> "McpSettings":
@@ -274,6 +281,8 @@ class McpSettings(_Section):
         hashes = [c.token_sha256 for c in self.clients]
         if len(set(ids)) != len(ids) or len(set(hashes)) != len(hashes):
             raise ValueError("mcp.clients: client ids and tokens must be unique")
+        if self.tools_transport == "mcp" and self.client_token is None:
+            raise ValueError("mcp.tools_transport=mcp needs mcp.client_token (issue one with `token new`)")
         return self
 
 
@@ -361,6 +370,9 @@ class Settings(DatabaseSettings):
             raise ValueError("production traces can't export raw content: set tracing.content to redacted or hidden")
         super()._check_production()
         insecure = [name for name, value in self.integration_urls() if not value.startswith("https://")]
+        if self.mcp.tools_transport == "mcp":  # the agents' tool calls carry the bearer token: never in clear text
+            insecure += [f"mcp.{name}" for name in ("evidence_url", "itsm_url")
+                         if not str(getattr(self.mcp, name) or "").startswith("https://")]
         if insecure:
             raise ValueError(f"production integration URLs must use https: {', '.join(insecure)}")
 

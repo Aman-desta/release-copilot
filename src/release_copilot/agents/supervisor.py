@@ -119,7 +119,7 @@ from release_copilot.observability.tracing import run_span, trace_id_of
 from release_copilot.risk.model import RiskAssessment
 from release_copilot.risk.policy import ChangePolicy
 from release_copilot.risk.rationale import assess_risk
-from release_copilot.tools.toolbox import Toolbox
+from release_copilot.tools.toolbox import Toolbox, ToolSource
 
 MAX_ROUNDS = 2  # the workers' own round, then at most one follow-up round
 DEFAULT_BUDGET = RunBudget()
@@ -218,7 +218,11 @@ def build_supervisor(
     sleep: Sleep = asyncio.sleep,
     memory: BaseStore | None = None,
     knowledge: KnowledgeBase | None = None,
+    tools: ToolSource | None = None,
 ) -> CompiledStateGraph:
+    """``tools`` is where the workers get their tools (M2: ``open_tools``, direct or over MCP); None means ``box``.
+    Everything that isn't a worker's tool call (collection, change requests, approvals, deployment) uses ``box``."""
+    source: ToolSource = tools if tools is not None else box
     if change_requests and (change_policy is None or documents is None):
         raise ValueError("change_requests needs a change_policy (the risk) and a document store (the plans)")
     if approvals and not change_requests:
@@ -251,7 +255,7 @@ def build_supervisor(
     async def worker(job: WorkerJob, config: RunnableConfig) -> dict:
         task = job["task"]
         spec = specs[task.worker]
-        graph = build_worker(spec, box, models(task.worker))
+        graph = build_worker(spec, source, models(task.worker))
         child: RunnableConfig = {**config, "recursion_limit": worker_recursion_limit(spec)}
         with run_context(config):
             try:

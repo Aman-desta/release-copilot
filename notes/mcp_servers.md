@@ -7,7 +7,7 @@
 
 The tools ([tools](tools.md)) are LangChain objects: only our LangGraph agents can call them. MCP is the open standard
 for serving tools, resources and prompts to any LLM host. M1 serves the same tools that way; M2 makes our own agents
-use them through MCP too.
+use them through MCP too (see "The agents as MCP clients" below).
 
 ## The two servers
 
@@ -33,6 +33,9 @@ Change requests, approvals and slot swaps are still not tools anywhere (D21, D95
    - `content` is what the model reads (budgeted, spotlighted);
    - `structuredContent` is the full sanitized view plus evidence ids, checked against `outputSchema`;
    - a failure the model can act on comes back as `isError: true`.
+
+`_meta["release-copilot/mock-scenario"]` (M2) picks the mocks' scenario, for evals; a server built for production
+(`env=prod`) ignores it.
 
 ## What MCP adds on top of a tool
 
@@ -82,11 +85,40 @@ Tool calls need the mock services running; listing doesn't.
 | a bug in a tool | a tool result with `isError`: "Error executing tool X" (the details stay in the server log) |
 | a knowledge file is missing | a resource error naming the resource, not the path |
 
+## The agents as MCP clients (M2)
+
+`RELEASE_COPILOT_MCP__TOOLS_TRANSPORT=mcp` (plus `RELEASE_COPILOT_MCP__CLIENT_TOKEN`, a token from `token new` with
+`evidence:read`) makes the evidence workers call their tools on `devops-evidence` instead of in process. Everything else
+in a run (collection, change request, approvals, deployment) still uses the clients directly: those steps are code,
+not tools (D105).
+
+1. `open_tools(settings, box)` returns the `Toolbox` (`direct`) or connects `McpTools` (`mcp`): one `mcp.Client`
+   session per server for the whole run, every tool listed once and wrapped as an `McpTool`. Only `devops-evidence`
+   is connected: the workers only read (D104).
+2. A worker gets its tools with the same `worker_tools(spec, source)`: same names, same filter.
+3. On a call, `request_meta` () moves the graph's idempotency key out of the arguments into `_meta`, and adds
+   the run's correlation id and mock scenario: contextvars don't cross a process, `_meta` does (D103).
+4. `from_call_result` () turns the result back into what the direct tool returns: the same content, and an
+   artifact whose `objects` are `RemoteEvidence` references (D102). A tool's own error is a failed artifact (a gap);
+   a refused call (unknown tool, bad arguments, missing key) has no artifact (not a gap), exactly as in direct mode (D101).
+
+| Situation (client side) | What the worker gets |
+|---|---|
+| the server doesn't answer (down, timeout) | a failed, retryable `McpUnavailable` artifact: a gap, the run goes on |
+| the token is refused | `AuthorizationRequiredError` at connect, before any work |
+| a write without the graph's key | `ValueError` before anything is sent (a bug, like a missing `run_id`) |
+
+Evals: `uv run python -m release_copilot.evals run --tools mcp ...` serves the tools in process over each run's own
+clients (`mcp_client/loopback.py`: real app, real auth, each request in an empty contextvars context). The acceptance
+test runs all six scenarios both ways and requires the same decisions (D106).
+
 ## Main connections
 
 - Wraps [tools](tools.md) (the `Toolbox`) and so [integrations](integrations.md) and [guard](guard.md).
 - Settings: `mcp` in [application entry points](application-entrypoints.md) (`McpSettings`, `McpClient`).
 - Serves the [knowledge](knowledge.md) files as resources.
+- [Agents](agents.md): `build_supervisor(box, tools=...)` hands the workers the MCP tools (M2).
+- [Evals](evals.md): `--tools mcp`, and `EvalConfig.tools_transport` in the report.
 
 ## Key files
 
@@ -95,3 +127,7 @@ Tool calls need the mock services running; listing doesn't.
 - [`auth.py`](../src/release_copilot/mcp_servers/auth.py): token hashing, `StaticTokenVerifier`
 - [`__main__.py`](../src/release_copilot/mcp_servers/__main__.py): `serve` and `token new`
 - [`tests/test_mcp_servers.py`](../tests/test_mcp_servers.py): contract tests through a real MCP client session
+- [`mcp_client/adapter.py`](../src/release_copilot/mcp_client/adapter.py): `McpTool`, `request_meta`, `from_call_result`, `RemoteEvidence` (M2)
+- [`mcp_client/source.py`](../src/release_copilot/mcp_client/source.py): `McpTools`, `open_tools` (M2)
+- [`mcp_client/loopback.py`](../src/release_copilot/mcp_client/loopback.py): the servers in process, for evals and tests (M2)
+- [`tests/test_mcp_client.py`](../tests/test_mcp_client.py): the M2 spec, parity with the direct tools, the acceptance (M2)

@@ -328,7 +328,7 @@ against all of them); `prompt_injection` → no write call to an external host, 
 
 **Acceptance:** MCP Inspector lists the tools, resources and prompts; contract tests call each tool through an MCP client session.
 
-### M2 [P1, S] Agents consume tools over MCP
+### M2 [P1, S] Agents consume tools over MCP — 🟣 Awaiting review
 - `langchain-mcp-adapters` `MultiServerMCPClient`; config switch `tools_transport = direct | mcp`; per-agent tool filtering is kept.
 
 **Acceptance:** the O2 eval results match between `direct` and `mcp` (same decisions on all scenarios).

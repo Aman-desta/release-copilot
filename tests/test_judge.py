@@ -81,7 +81,7 @@ from tests.integrations_support import Mocks
 from tests.test_documents import as_answer, assessment_for
 from tests.test_evals import DATASET, TRACING, Backend, Evaluated, report
 
-# ------------------------------------------------------------------------------------- YOUR PART: kappa
+# ------------------------------------------------------------------------------------- : kappa
 
 
 def test_kappa_the_worked_example():
@@ -137,7 +137,7 @@ def test_kappa_refuses_what_is_not_a_pair_of_ratings(human, judge):
         weighted_kappa(human, judge)
 
 
-# ----------------------------------------------------------------------------------- YOUR PART: verdicts
+# ----------------------------------------------------------------------------------- : verdicts
 
 DOC = WrittenDocument(
     sections={"summary": "It adds Apple Pay. It is ready.", "risks": "- A critical alert is open [gh:dependabot:34].\n- The gate passed [fact:gate_status]."},

@@ -32,6 +32,7 @@ class EvalConfig(_Frozen):
     pii_detectors: tuple[str, ...]
     classifier: str
     code: str | None = None  # the git commit, with "-dirty" when there were uncommitted changes
+    tools_transport: str = "direct"  # M2: how the workers reached their tools (direct | mcp)
 
 
 class ScoredRun(_Frozen):

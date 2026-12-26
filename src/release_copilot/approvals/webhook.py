@@ -87,15 +87,20 @@ async def serve(host: str, port: int, *, deploy: bool = False) -> None:  # pragm
 
     from release_copilot.agents.supervisor import build_supervisor
     from release_copilot.config import get_settings
+    from release_copilot.mcp_client import open_tools
     from release_copilot.persistence.durable import wake_release
     from release_copilot.persistence.postgres import open_persistence
     from release_copilot.risk.policy import load_policy
     from release_copilot.tools.toolbox import Toolbox
 
     settings = get_settings()
-    async with open_persistence(settings) as p, Toolbox.from_settings(settings, classifier=injection_classifier(settings.guard)) as box:
+    async with (
+        open_persistence(settings) as p,
+        Toolbox.from_settings(settings, classifier=injection_classifier(settings.guard)) as box,
+        open_tools(settings, box) as tools,  # the graph the runs were started with: the same tools transport
+    ):
         graph = build_supervisor(
-            box, checkpointer=p.checkpointer, documents=p.documents, change_policy=load_policy(), change_requests=True, approvals=True, deployments=deploy,
+            box, tools=tools, checkpointer=p.checkpointer, documents=p.documents, change_policy=load_policy(), change_requests=True, approvals=True, deployments=deploy,
         )
         waker = functools.partial(_wake, functools.partial(wake_release, graph, runs=p.runs, audit=p.audit))
         await uvicorn.Server(uvicorn.Config(create_app(waker), host=host, port=port)).serve()

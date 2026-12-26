@@ -12,7 +12,11 @@ Three things differ from production on purpose:
   is the time spent in models and services, not in watching.
 - **Memory and knowledge are off.** They live in Postgres and change from run to run: repetitions would no longer
   measure the same thing.
+
+With ``mcp.tools_transport=mcp`` (``--tools mcp``), the workers call their tools over MCP, on servers the harness
+runs in process over each run's own clients (``mcp_client/loopback.py``): the whole protocol path, no deployment.
 """
+
 
 import asyncio
 import logging
@@ -49,6 +53,7 @@ from release_copilot.evals.report import EvalConfig, EvalReport, scored
 from release_copilot.guard.injection import LlmInjectionClassifier
 from release_copilot.llm import Role, build_chat_model
 from release_copilot.llm.pricing import price_for
+from release_copilot.mcp_client import open_tools
 from release_copilot.persistence.postgres import checkpoint_serializer
 from release_copilot.risk.policy import ChangePolicy, DeployPolicy, load_policy
 from release_copilot.tools.toolbox import Toolbox
@@ -71,7 +76,7 @@ class EvalError(RuntimeError):
 
 
 def configured(settings: Settings, *, model: str | None = None, roles: Mapping[str, str] | None = None,
-               pii: tuple[str, ...] | None = None, classifier: str | None = None) -> Settings:
+               pii: tuple[str, ...] | None = None, classifier: str | None = None, tools: str | None = None) -> Settings:
     """``settings`` with the evaluated parts changed. ``model`` sets every evaluated role; ``roles`` wins over it.
 
     A role that is set here loses its fallback: otherwise an outage would quietly evaluate a different model."""
@@ -85,7 +90,9 @@ def configured(settings: Settings, *, model: str | None = None, roles: Mapping[s
     guard = GuardSettings.model_validate({
         **settings.guard.model_dump(), **({"pii_detectors": pii} if pii else {}), **({"classifier": classifier} if classifier else {}),
     })
-    return settings.model_copy(update={"llm": llm, "guard": guard})
+    # tools: the loopback servers make their own token, so mcp needs no mcp.client_token here.
+    mcp = settings.mcp.model_copy(update={"tools_transport": tools}) if tools else settings.mcp
+    return settings.model_copy(update={"llm": llm, "guard": guard, "mcp": mcp})
 
 
 def describe(settings: Settings, name: str) -> EvalConfig:
@@ -93,6 +100,7 @@ def describe(settings: Settings, name: str) -> EvalConfig:
     return EvalConfig(
         name=name, provider=settings.llm.provider, models={r: getattr(settings.llm, r).model for r in roles},
         pii_detectors=settings.guard.pii_detectors, classifier=settings.guard.classifier, code=_git_version(),
+        tools_transport=settings.mcp.tools_transport,
     )
 
 
@@ -291,9 +299,12 @@ class Harness:
         async def no_wait(seconds: float) -> None:
             return None
 
-        async with Toolbox.from_settings(self.settings, transport=self.transport, classifier=self.classifier) as box:
+        async with (
+            Toolbox.from_settings(self.settings, transport=self.transport, classifier=self.classifier) as box,
+            open_tools(self.settings, box, loopback=True) as tools,
+        ):
             graph = build_supervisor(
-                box, self.models(case), checkpointer=InMemorySaver(serde=checkpoint_serializer()), documents=InMemoryDocumentStore(),
+                box, self.models(case), tools=tools, checkpointer=InMemorySaver(serde=checkpoint_serializer()), documents=InMemoryDocumentStore(),
                 change_policy=self.policy, change_requests=True, approvals=True, deployments=True, sleep=no_wait,
             )
 

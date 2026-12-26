@@ -4,7 +4,7 @@ The HTTP layer is real (the SDK's Starlette app, its bearer middleware, its sess
 client's ``httpx2`` transport calls the ASGI app directly, and the tools reach the mock services the same way. Nothing
 listens on a port and nothing leaves the process.
 
-Spec for YOUR PART:
+Spec for :
 - ``result_*`` tests: ``bridge.to_call_result`` (and every test that calls a tool through the server);
 - ``verify_*`` tests: ``auth.StaticTokenVerifier.verify_token`` (and the ``http_auth_*`` tests).
 """
@@ -506,7 +506,7 @@ async def test_http_auth_the_write_key_is_namespaced_by_the_authenticated_client
     assert json.loads(unwrap(str(again.content)))["data"]["already_posted"] is True
 
 
-# ======================================================================== to_call_result (YOUR PART)
+# ======================================================================== to_call_result ()
 
 
 def _ok_artifact(**kw: Any) -> ToolArtifact:
@@ -553,7 +553,7 @@ def test_result_without_an_artifact_is_an_error_result():
     assert [getattr(c, "text", None) for c in result.content] == [content]
 
 
-# ======================================================================== verify_token (YOUR PART)
+# ======================================================================== verify_token ()
 
 
 def _clients(*entries: dict[str, Any]) -> list[McpClient]:

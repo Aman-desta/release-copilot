@@ -95,6 +95,7 @@ sequenceDiagram
 | **A2** Evidence workers | Four workers with scoped read-only tools and budgets; a custom graph and the prebuilt agent ([ADR 0001](adr/0001-worker-graphs.md)) | `agents/workers.py`, `custom.py`, `prebuilt.py`, `report.py` |
 | **A3** Supervisor | Deterministic collection, parallel workers with `Send`, validated follow-ups, global budget, partial-evidence policy ([ADR 0002](adr/0002-supervisor-orchestration.md)) | `agents/supervisor.py`, `followups.py`, `policy.py`, `budget.py`, `run.py` |
 | **M1** MCP servers | `devops-evidence` (read tools, knowledge resources, `release_notes` prompt) and `itsm` (write tools) over streamable HTTP, bearer auth, structured output (D94–D99) | `mcp_servers/`, `tests/test_mcp_servers.py` |
+| **M2** Agents over MCP | `mcp.tools_transport = direct \| mcp`; `McpTools` (one session per server, every tool as a LangChain tool with the same content and artifact), host-set `_meta`, an in-process loopback for evals; the O2 scenarios decide the same both ways (D100–D106) | `mcp_client/`, `tests/test_mcp_client.py` |
 
 The whole repo has about 225 automated tests (54 for the tool layer), all running without network access or a
 real LLM.
@@ -1177,7 +1178,7 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 | Content attributes are a list of known keys (`is_content_key`): a new content attribute from a library would be exported as is | OpenInference's content keys are covered and tested | G1: also check unknown string attributes over a size threshold |
 | Locally, Phoenix's admin secret is the exporter's API key | Local only; the variable is documented | Deployments create a system API key in Phoenix (least privilege) |
 | Every run is traced (no sampling), and a batch still queued when the process is killed is lost | Low volume; the CLI flushes on exit (`Tracing.shutdown`) | S1/O4: a sampler for online runs, and a flush on the service's shutdown |
-| ~~Tools are LangChain objects only~~ | | **Done in M1**: the same tools served over MCP (D94); M2 lets the agents use them |
+| ~~Tools are LangChain objects only~~ | | **Done in M1**: the same tools served over MCP (D94); **M2**: the agents use them with `mcp.tools_transport=mcp` (D100) |
 | Evidence is fetched twice (collector and workers) | A reproducible record is worth the reads (ADR 0002) | O3: a per-run HTTP cache, if rate limits bite |
 | ~~A thread per run~~ | | **Done in P1**: a thread per release attempt, `plan_run` decides start, resume or done (D45) |
 | A run stopped by the global budget loses that worker's partial work | The gap says so, and coverage becomes `partial` | Pass the budget into the worker loop so it can answer with what it has |
@@ -1243,8 +1244,15 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 | The audit trail doesn't record which MCP client made a write | Every write still passes the action gate and is audited; the client id is in the idempotency key (`mcp:<client>:<key>`) | Put `caller_id()` in the audit context next to the correlation id |
 | No per-client rate limit on the MCP servers | Clients are our own services; the vendors' limits still apply through T1 | A rate limit per `client_id` (middleware) before the servers face more clients |
 | The servers keep MCP sessions in memory (the SDK's stateful default) | One process per server | Stateless mode (`stateless_http=True`) or sticky sessions before running more than one replica |
+| Over MCP a worker's evidence index holds references (id, URL), not items, so it can't see two tools disagree about one id (D102) | The worker index only answers "collected?" and "cited but unknown?"; the facts the documents cite come from the direct collection, which still finds conflicts | Send items in `_meta` or a resource link, if worker-level conflicts ever matter |
+| Over MCP the artifact has no `withheld` list (the server's G1 quarantine notes) | The model already reads the `[withheld]` marker in the content; the release's withheld list comes from the direct collection (`ReleaseEvidence.withheld`) | Add `withheld` to `ToolOutput` (M1's `outputSchema`) if a worker ever needs it |
+| Over MCP the model's tool definitions keep `additionalProperties: false` and `examples`, which LangChain's conversion of the direct tools drops: a few more tokens per run | Scripted models decide the same (the acceptance); it is arguably the better schema | A live eval, `evals run --tools mcp` against `--tools direct`: it costs money, so run it when MCP is switched on for real |
+| A call the MCP SDK refuses (invalid arguments, unknown tool) reads as the SDK's prose, not our `InvalidArguments` JSON | Both are refusals with no artifact, so no gap and the same decision; the model is still told what was wrong | Validate the arguments in `McpTool` against `inputSchema` before sending, if a live eval shows models recover worse |
+| The acceptance runs over the loopback, not deployed servers: no network, TLS, token rotation or server restart | The loopback is everything but the socket (D106); a server that stops answering is a gap (D101) | S3's compose stack runs the servers as containers; a smoke test with `tools_transport=mcp` there |
+| A token the server rejects in the middle of a run raises instead of becoming a gap | It is a configuration problem a person must fix (revoked or expired), and it fails at connect first, before any work | A token function for `BearerAuth` that re-reads the secret, when tokens rotate automatically (Entra ID) |
+| Writes over MCP are audited on the server, outside the run's audit scope | No worker writes today (D21); the run's own writes don't go through MCP (D105) | Send the run id in `_meta` and open the audit scope from it on the server, before any worker gets a write tool |
 | The bridge uses the SDK's `Tool.from_function` and replaces `fn_metadata.arg_model` | Documented as read live, and the contract tests pin the behaviour (unknown arguments refused) | Re-run the M1 tests on every `mcp` upgrade; replace it if the SDK gains a strict-arguments option |
-| `langchain-mcp-adapters` hasn't been checked for sending `_meta` on a tool call | M2's job; the key in `_meta` is the safe default (D97) | M2: send `_meta` per call, or wrap the adapter's tools to add it |
+| ~~`langchain-mcp-adapters` hasn't been checked for sending `_meta` on a tool call~~ | | **Done in M2**: our own client sends `_meta` per call (D100, D103); the adapters pin `mcp<2` |
 | "MCP Inspector lists the tools" is checked by hand | The contract tests list the same three things over the same HTTP endpoint | Run the Inspector once per release of the servers (command in `mcp_servers/__main__.py`) |
 
 ## 6. Glossary
@@ -1264,6 +1272,9 @@ only a Claude judge needs it. Judges default to a 300 s timeout, because they th
 - **Tool annotations:** `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`: hints for the host, never a security control.
 - **Structured output:** a tool result's `structuredContent`, checked against the tool's `outputSchema`.
 - **Protected Resource Metadata (RFC 9728):** the document a 401 points to, naming the authorization server and scopes.
+- **MCP host / client / server:** the host is the application the model runs in (here the copilot's graph); it holds one client session per server. The server exposes the tools.
+- **`_meta`:** request metadata on an MCP call, set by the host and never shown to the model, like HTTP headers (idempotency key, correlation id).
+- **Loopback:** the MCP servers served in process over an ASGI transport, every request in an empty contextvars context: the protocol without the socket.
 
 ### D88. Each criterion goes to the cheapest judge that passed calibration on it (O3)
 
@@ -1423,7 +1434,7 @@ is silently skipped as "already posted". MCP has no injected arguments: whatever
 stops one client's key from making another client's write look done (Stripe scopes keys per account the same way).
 
 **Trade-offs.** Generic hosts (an IDE, the Inspector) usually can't set `_meta`, so they can't call `itsm` tools.
-That's acceptable for writes. M2 must check that `langchain-mcp-adapters` can send it.
+That's acceptable for writes. (M2's client sends it from the graph's injected key: D103.)
 
 ### D98. Bearer tokens: the SDK is the OAuth resource server, we only say who a token is (M1)
 
@@ -1457,3 +1468,112 @@ fetch it separately.
 **Trade-offs.** The prompt has its own copy of the citation rules (`WRITER_PROMPT` talks about a brief and a
 `DocumentDraft` tool that an MCP host doesn't have). Two copies can drift. A snapshot test of both would catch it,
 if they change often.
+
+### D100. The client is our own thin adapter over `mcp.Client`, not langchain-mcp-adapters (M2)
+
+**What.** `McpTools.connect(settings)` opens one `mcp.Client` session per server (streamable HTTP, `BearerAuth` with
+`mcp.client_token`), lists every tool page by page, and wraps each as an `McpTool`: a LangChain `BaseTool` with the
+server's name, description and `inputSchema`. That is what `MultiServerMCPClient` does. The switch is
+`mcp.tools_transport = direct | mcp`, read by `open_tools(settings, box)`, which returns the `Toolbox` itself or the
+connected `McpTools`. Both satisfy one `ToolSource` protocol (`tools(domains=, access=)`), so `worker_tools(spec, source)`
+filters per agent with the same code whatever the transport.
+
+**Why.** The story names `langchain-mcp-adapters`, but its latest release (0.3.2) pins `mcp<2.0.0`, and this project is
+on the 2.x SDK (M1 needs it). Even with a compatible version, its tools would hand the workers its own result shape, not our
+`ToolArtifact`, so the copilot's rules (D101–D104) would still need a layer of our own. About 150 lines of our own code
+put them in one place.
+
+**Trade-offs.** We maintain what a library would. Sessions are long-lived (one per run per server), so a server restart
+in the middle of a run turns the remaining calls into gaps rather than reconnecting. Revisit when the adapters support
+the 2.x SDK: `McpTool` would then wrap their tools, keeping D101–D104.
+
+### D101. The transport is invisible to a worker: the same content, and the same line between a gap and a refusal (M2)
+
+**What.** `from_call_result` is the inverse of the bridge's `to_call_result`. The content is the server's text,
+unchanged: the same budgeted, spotlighted JSON the direct tool returns. A success becomes an `ok` artifact rebuilt from
+`structuredContent`. An error result becomes a *failed* artifact only when it is exactly the tool's own error: its
+`<untrusted source="tool">` block around `{"ok": false, "error": {...}}`. Anything else (the SDK's "Unknown tool", its
+argument validation errors, the bridge's `MissingIdempotencyKey`) has no artifact and becomes a `ToolMessage` with
+`status="error"`. A server that doesn't answer (connection, timeout, `MCPError`) is a failed, retryable
+`McpUnavailable` artifact.
+
+**Why.** The worker's report turns failed artifacts into evidence gaps and ignores calls that never reached a tool
+(`report.tool_gaps`). Gaps drive the supervisor's follow-ups and the coverage status, so they are decisions. Drawing
+the line where the direct tools draw it keeps the decisions equal, which is the story's acceptance. The strict shape
+check matters because the content is untrusted text: a vendor string that only *looks* like an error envelope must
+not create a gap. An MCP server that is down is like an integration that is down: a gap the run reports, not a crash.
+
+**Trade-offs.** The check depends on the bridge's exact spotlight format, a private contract between our two halves.
+The parity tests pin it from both sides.
+
+### D102. Over MCP an artifact carries evidence references, not domain objects (M2)
+
+**What.** A rebuilt artifact's `objects` are `RemoteEvidence(id, url)` items, one per evidence entry. `iter_evidence`
+yields any model with an `evidence_id`, so the worker's `EvidenceIndex.from_artifacts` accepts them unchanged.
+
+**Why.** The direct artifact holds the full domain objects (`Issue`, `Commit`), and `from_artifacts` refuses an artifact
+that cites an id none of its objects provides. Those objects are the internal model. MCP publishes the view and the
+evidence (`outputSchema`), and shipping the internal objects would make them a public contract. A worker's index is
+only asked which ids were collected and which citations are unknown. References answer both.
+
+**Trade-offs.** Two references to one id never conflict, so the worker index can't detect conflicting content over
+MCP (a limitation). The supervisor keeps only ids from the workers anyway (`TaskReport`, D32), and the full evidence comes
+from the direct collection (D105).
+
+### D103. The host sets `_meta`, never the model: idempotency key, correlation id, mock scenario (M2)
+
+**What.** `request_meta` moves the key the graph injected (D22) out of the arguments into
+`_meta["release-copilot/idempotency-key"]`, and refuses a write without one before anything is sent. It also adds the
+run's correlation id and mock scenario from their contextvars. The server namespaces the key (`mcp:<client_id>:<key>`,
+D97), sets the correlation id, and honours `_meta["release-copilot/mock-scenario"]` only when it was built outside
+production (`build_server` passes `allow_scenario=settings.env != "prod"`).
+
+**Why.** This answers D97's open question: the key reaches the server without the model ever seeing it, and a
+replayed tool call sends the same key, so the comment is posted once. Contextvars don't cross a process, and
+`_meta` is how request context crosses MCP (the MCP form of HTTP headers such as `Idempotency-Key` and
+`X-Correlation-ID`). The scenario must cross too, or evals of the `mcp` mode against shared mocks would all run the
+default scenario. In production a client must not be able to choose one, the same rule `agents.run` enforces.
+
+**Trade-offs.** `_meta` keys are a convention between our client and our server. A generic host can't set them (D97).
+
+### D104. Access comes from the server, and the agents connect to the evidence server only (M2)
+
+**What.** An `McpTool`'s `access` is `read` if `devops-evidence` served it and `write` if `itsm` did, not taken from
+`readOnlyHint`. `open_tools` connects to `devops-evidence` only (`AGENT_SERVERS`), so the copilot's token needs only
+`evidence:read`. A second server serving the same tool name is refused at connect.
+
+**Why.** Annotations are hints to a host, never security (M1, `bridge.annotations_for`). The server boundary is enforced by a scope, so it
+is the fact to trust. The workers only read (D21), so a write session would be unused privilege: least privilege
+applies to the client's token too. A duplicate name would make which tool a worker gets an accident of order.
+
+**Trade-offs.** A worker given a write tool later needs `servers=("devops-evidence", "itsm")` and a token with
+`itsm:write`, a deliberate change in two places.
+
+### D105. Only the workers' tool calls go over MCP; the deterministic steps keep the clients (M2)
+
+**What.** `build_supervisor(box, tools=...)` gives `tools` to the workers only. Evidence collection, change requests,
+approvals and deployment still call the integration clients through `box`.
+
+**Why.** Those steps are not tools. They are code with their own idempotency and audit rules (D21, D49, D58), and
+MCP is a protocol for *models* to call tools. Putting a protocol hop in front of deterministic code adds a failure mode
+and no capability. It also keeps the documents' facts complete (D102).
+
+**Trade-offs.** In `mcp` mode the copilot still needs the vendor credentials for those steps, so MCP doesn't remove
+secrets from the agent process. Doing that would mean making those steps MCP tools too, which D21 rules out for the
+high-risk writes.
+
+### D106. The acceptance runs on a loopback that is a real process boundary, and parity means decisions (M2)
+
+**What.** With `--tools mcp`, the O2 harness serves the tools in process over each run's own `Toolbox`
+(`serve_in_process`): the real Starlette app, a real `StaticTokenVerifier` with a token made for that block, the
+session manager and `_meta`. Every request runs in an empty `contextvars.Context`. The acceptance test runs all six
+scenarios both ways with the same scripted models and requires the same decision, tier, blockers, approvers, outcome,
+citations, tool calls, writes and scores. Cost, tokens and latency may differ.
+
+**Why.** In process, the 2026 protocol handles a request in the HTTP request's own task, so the server would inherit
+the caller's contextvars (the audit scope, for example) and a client that forgot `_meta` could still pass. The empty
+context makes the loopback carry nothing implicitly, as a network does, and a test proves it. Equal tokens isn't the
+goal: the MCP tool definitions are a little longer (a limitation), while the story asks for the same decisions.
+
+**Trade-offs.** No socket, no TLS, no deployed server. That's S3's smoke test.
+

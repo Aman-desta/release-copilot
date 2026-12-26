@@ -1,6 +1,6 @@
 """Online evaluation (O4): sampling, the production source, judging a window, and drift.
 
-YOUR PART's contract is the ``drift`` tests (``detect_drift``). No real LLM: the judge is scripted.
+'s contract is the ``drift`` tests (``detect_drift``). No real LLM: the judge is scripted.
 """
 
 import json
@@ -54,7 +54,7 @@ def steady(**over: list[int]) -> OnlineWindow:
     return window({c: over.get(c, healthy) for c in NAMES})
 
 
-# --------------------------------------------------------------------------------------- drift: YOUR PART
+# --------------------------------------------------------------------------------------- drift: 
 
 
 def test_drift_nothing_moved_no_alert():
